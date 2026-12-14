@@ -7,6 +7,8 @@
 <p align="center">
   A free, zero-build word processor that runs entirely in your browser.<br />
   Real bond paper sizes, 25 bundled fonts, tables, shapes, and PDF / Word export. Your documents never leave your device.
+
+  Live link: bondwriter.vercel.app
 </p>
 
 <p align="center">
