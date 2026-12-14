@@ -2353,77 +2353,731 @@
     window.print();
   });
 
+  function parseCssColor(col) {
+    if (!col || col === 'transparent' || col === 'none') return null;
+    const s = String(col).trim();
+    if (s.startsWith('#')) {
+      let h = s.slice(1);
+      if (h.length === 3 || h.length === 4) h = h.split('').map(c => c + c).join('');
+      if (h.length !== 6 && h.length !== 8) return null;
+      const n = parseInt(h.slice(0, 6), 16);
+      if (Number.isNaN(n)) return null;
+      const a = h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
+      if (a <= 0.01) return null;
+      const r = (n >> 16) & 255;
+      const g = (n >> 8) & 255;
+      const b = n & 255;
+      return {
+        r: Math.round(r * a + 255 * (1 - a)),
+        g: Math.round(g * a + 255 * (1 - a)),
+        b: Math.round(b * a + 255 * (1 - a)),
+        a
+      };
+    }
+    const m = s.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,/\s]+([\d.]+))?\s*\)/i);
+    if (m) {
+      const a = m[4] !== undefined ? Number(m[4]) : 1;
+      if (a <= 0.01) return null;
+      const r = Math.max(0, Math.min(255, Number(m[1])));
+      const g = Math.max(0, Math.min(255, Number(m[2])));
+      const b = Math.max(0, Math.min(255, Number(m[3])));
+      return {
+        r: Math.round(r * a + 255 * (1 - a)),
+        g: Math.round(g * a + 255 * (1 - a)),
+        b: Math.round(b * a + 255 * (1 - a)),
+        a
+      };
+    }
+    return null;
+  }
+
+  function mapCssFontToPdf(fontFamily) {
+    const f = String(fontFamily || '').toLowerCase();
+    if (/(mono|courier|cousine|fira code|jetbrains|consolas|menlo|source code)/i.test(f)) return 'courier';
+    if (/(times|tinos|georgia|gelasio|garamond|cormorant|lora|merriweather|playfair|baskerville|crimson|caveat|dancing script|cursive)/i.test(f) ||
+        (/\bserif\b/i.test(f) && !/sans-serif/i.test(f))) {
+      return 'times';
+    }
+    return 'helvetica';
+  }
+
+  function sanitizePdfText(str) {
+    return String(str || '')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\u00A0/g, ' ')
+      .replace(/\u2192/g, '->')
+      .replace(/\u2190/g, '<-')
+      .replace(/\u2194/g, '<->')
+      .replace(/\u21D2/g, '=>')
+      .replace(/[\u2713\u2714]/g, '*');
+  }
+
+  function formatOrderedMarker(index, styleType) {
+    const n = Math.max(1, index);
+    if (styleType === 'lower-alpha' || styleType === 'lower-latin') {
+      return `${String.fromCharCode(97 + ((n - 1) % 26))}.`;
+    }
+    if (styleType === 'upper-alpha' || styleType === 'upper-latin') {
+      return `${String.fromCharCode(65 + ((n - 1) % 26))}.`;
+    }
+    if (styleType === 'lower-roman' || styleType === 'upper-roman') {
+      const vals = [[1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],[100,'C'],[90,'XC'],[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']];
+      let rem = n, out = '';
+      for (const [v, sym] of vals) { while (rem >= v) { out += sym; rem -= v; } }
+      return `${styleType === 'lower-roman' ? out.toLowerCase() : out}.`;
+    }
+    return `${n}.`;
+  }
+
+  function getValidClientRects(range) {
+    return [...range.getClientRects()].filter(r => r.width > 0.05 && r.height > 0.5);
+  }
+
+  function splitTextNodeByVisualLine(node) {
+    const len = node.nodeValue ? node.nodeValue.length : 0;
+    if (!len) return [];
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const fullRects = getValidClientRects(range);
+    if (!fullRects.length) return [];
+
+    const mergeLineRect = (rects) => ({
+      left: Math.min(...rects.map(r => r.left)),
+      top: Math.min(...rects.map(r => r.top)),
+      right: Math.max(...rects.map(r => r.right)),
+      bottom: Math.max(...rects.map(r => r.bottom)),
+      get width() { return this.right - this.left; },
+      get height() { return this.bottom - this.top; }
+    });
+
+    const allSameLine = fullRects.every(r => Math.abs(r.top - fullRects[0].top) <= 3);
+    if (allSameLine) {
+      return [{ text: node.nodeValue, rect: mergeLineRect(fullRects) }];
+    }
+
+    const slices = [];
+    let pos = 0;
+    while (pos < len) {
+      range.setStart(node, pos);
+      range.setEnd(node, len);
+      const remRects = getValidClientRects(range);
+      if (!remRects.length) break;
+      const lineTop = remRects[0].top;
+      if (remRects.every(r => Math.abs(r.top - lineTop) <= 3)) {
+        slices.push({ text: node.nodeValue.slice(pos), rect: mergeLineRect(remRects) });
+        break;
+      }
+
+      let lo = pos + 1;
+      let hi = len;
+      let best = pos + 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        range.setStart(node, pos);
+        range.setEnd(node, mid);
+        const subRects = getValidClientRects(range);
+        if (!subRects.length) {
+          best = mid;
+          lo = mid + 1;
+        } else if (subRects.every(r => Math.abs(r.top - subRects[0].top) <= 3)) {
+          best = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+
+      range.setStart(node, pos);
+      range.setEnd(node, best);
+      const chosenRects = getValidClientRects(range);
+      if (chosenRects.length) {
+        slices.push({ text: node.nodeValue.slice(pos, best), rect: mergeLineRect(chosenRects) });
+      }
+      pos = best;
+    }
+    return slices;
+  }
+
+  function renderDomContainerVectorPdf(pdf, container, sheetRect, pxToPt, pyToPt) {
+    if (!container) return;
+
+    const toPtRect = (r) => ({
+      x: (r.left - sheetRect.left) * pxToPt,
+      y: (r.top - sheetRect.top) * pyToPt,
+      w: r.width * pxToPt,
+      h: r.height * pyToPt
+    });
+
+    // 1. Block decorations: blockquotes, pre code blocks, horizontal rules
+    container.querySelectorAll('blockquote, pre, hr').forEach(el => {
+      if (el.closest('.no-print')) return;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return;
+      const box = toPtRect(el.getBoundingClientRect());
+      if (box.w <= 0 || box.h <= 0) return;
+
+      if (el.tagName === 'HR') {
+        const col = parseCssColor(cs.borderTopColor) || { r: 203, g: 213, b: 225 };
+        pdf.setDrawColor(col.r, col.g, col.b);
+        pdf.setLineWidth(Math.max(0.75, (parseFloat(cs.borderTopWidth) || 1) * pyToPt));
+        const midY = box.y + box.h / 2;
+        pdf.line(box.x, midY, box.x + box.w, midY);
+        return;
+      }
+
+      const bg = parseCssColor(cs.backgroundColor);
+      if (bg) {
+        pdf.setFillColor(bg.r, bg.g, bg.b);
+        if (el.tagName === 'PRE') pdf.roundedRect(box.x, box.y, box.w, box.h, 4.5, 4.5, 'F');
+        else pdf.rect(box.x, box.y, box.w, box.h, 'F');
+      }
+      const blw = parseFloat(cs.borderLeftWidth) || 0;
+      const blc = parseCssColor(cs.borderLeftColor);
+      if (blw > 0 && cs.borderLeftStyle !== 'none' && blc) {
+        pdf.setFillColor(blc.r, blc.g, blc.b);
+        pdf.rect(box.x, box.y, blw * pxToPt, box.h, 'F');
+      }
+    });
+
+    // 2. Tables: cell backgrounds & per-side vector borders
+    container.querySelectorAll('table').forEach(table => {
+      if (table.closest('.no-print')) return;
+      const cells = [...table.querySelectorAll('td, th')];
+      cells.forEach(cell => {
+        const cs = getComputedStyle(cell);
+        if (cs.display === 'none') return;
+        const box = toPtRect(cell.getBoundingClientRect());
+        if (box.w <= 0 || box.h <= 0) return;
+        const bg = parseCssColor(cs.backgroundColor);
+        if (bg) {
+          pdf.setFillColor(bg.r, bg.g, bg.b);
+          pdf.rect(box.x, box.y, box.w, box.h, 'F');
+        }
+      });
+      pdf.setLineCap('square');
+      cells.forEach(cell => {
+        const cs = getComputedStyle(cell);
+        if (cs.display === 'none') return;
+        const box = toPtRect(cell.getBoundingClientRect());
+        if (box.w <= 0 || box.h <= 0) return;
+
+        const sides = [
+          ['Top', box.x, box.y, box.x + box.w, box.y],
+          ['Right', box.x + box.w, box.y, box.x + box.w, box.y + box.h],
+          ['Bottom', box.x, box.y + box.h, box.x + box.w, box.y + box.h],
+          ['Left', box.x, box.y, box.x, box.y + box.h]
+        ];
+        sides.forEach(([side, x1, y1, x2, y2]) => {
+          const bStyle = cs[`border${side}Style`];
+          const bWidth = parseFloat(cs[`border${side}Width`]) || 0;
+          const bColor = parseCssColor(cs[`border${side}Color`]);
+          if (bStyle && bStyle !== 'none' && bWidth > 0 && bColor) {
+            pdf.setDrawColor(bColor.r, bColor.g, bColor.b);
+            pdf.setLineWidth(Math.max(0.5, bWidth * pxToPt));
+            pdf.line(x1, y1, x2, y2);
+          }
+        });
+      });
+      pdf.setLineCap('butt');
+    });
+
+    // 3. Embedded images at native resolution
+    container.querySelectorAll('img').forEach(img => {
+      if (img.closest('.no-print') || !img.complete || !img.naturalWidth) return;
+      const box = toPtRect(img.getBoundingClientRect());
+      if (box.w <= 0 || box.h <= 0) return;
+      try {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const dataUrl = c.toDataURL('image/png');
+        pdf.addImage(dataUrl, 'PNG', box.x, box.y, box.w, box.h, undefined, 'FAST');
+      } catch {
+        try {
+          pdf.addImage(img, 'PNG', box.x, box.y, box.w, box.h);
+        } catch { /* skip tainted cross-origin image */ }
+      }
+    });
+
+    // 4. Collect styled text segments split by visual line
+    const blockSelector = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, td, th, div';
+    const segments = [];
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!node.nodeValue || !node.nodeValue.replace(/[\u200B-\u200D\uFEFF]/g, '')) continue;
+      const parent = node.parentElement;
+      if (!parent || parent.closest('.no-print, script, style')) continue;
+      const cs = getComputedStyle(parent);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+
+      let blockEl = parent.closest(blockSelector);
+      if (!blockEl || !container.contains(blockEl)) blockEl = container;
+
+      const isPre = Boolean(parent.closest('pre')) || cs.whiteSpace.startsWith('pre');
+      let underline = false;
+      let strike = false;
+      let isSup = false;
+      let isSub = false;
+      let linkHref = null;
+      let bgHighlight = null;
+
+      let anc = parent;
+      while (anc && anc !== container) {
+        const acs = anc === parent ? cs : getComputedStyle(anc);
+        const deco = acs.textDecorationLine || acs.textDecoration || '';
+        if (deco.includes('underline')) underline = true;
+        if (deco.includes('line-through')) strike = true;
+        if (anc.tagName === 'U') underline = true;
+        if (anc.tagName === 'S' || anc.tagName === 'STRIKE' || anc.tagName === 'DEL') strike = true;
+        if (anc.tagName === 'SUP' || acs.verticalAlign === 'super') isSup = true;
+        if (anc.tagName === 'SUB' || acs.verticalAlign === 'sub') isSub = true;
+        if (anc.tagName === 'A' && anc.getAttribute('href') && !linkHref) linkHref = anc.href;
+        if (!bgHighlight && anc !== blockEl && !/^(TD|TH|BLOCKQUOTE|PRE|TABLE|TR|UL|OL|LI)$/.test(anc.tagName)) {
+          const hcol = parseCssColor(acs.backgroundColor);
+          if (hcol) bgHighlight = hcol;
+        }
+        if (anc === blockEl) break;
+        anc = anc.parentElement;
+      }
+
+      const fontSizePt = Math.max(4, (parseFloat(cs.fontSize) || 16) * pyToPt);
+      const pdfFamily = mapCssFontToPdf(cs.fontFamily);
+      const isBold = (parseFloat(cs.fontWeight) || 400) >= 600 || cs.fontWeight === 'bold';
+      const isItalic = cs.fontStyle === 'italic' || cs.fontStyle === 'oblique';
+      const pdfStyle = isBold && isItalic ? 'bolditalic' : isBold ? 'bold' : isItalic ? 'italic' : 'normal';
+      const textColor = parseCssColor(cs.color) || { r: 17, g: 24, b: 39 };
+
+      const slices = splitTextNodeByVisualLine(node);
+      slices.forEach(s => {
+        let txt = s.text;
+        txt = isPre ? txt.replace(/\r?\n/g, '') : txt.replace(/\r?\n/g, ' ');
+        txt = sanitizePdfText(txt);
+        if (!txt) return;
+        segments.push({
+          text: txt,
+          rect: s.rect,
+          blockEl,
+          isPre,
+          pdfFamily,
+          pdfStyle,
+          fontSizePt,
+          textColor,
+          underline,
+          strike,
+          isSup,
+          isSub,
+          linkHref,
+          bgHighlight
+        });
+      });
+    }
+
+    // 5. Group segments into visual lines per blockEl
+    const lines = [];
+    segments.forEach(seg => {
+      const segMidY = (seg.rect.top + seg.rect.bottom) / 2;
+      let target = null;
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const l = lines[i];
+        if (l.blockEl !== seg.blockEl) continue;
+        const tol = Math.max(4, l.refHeight * 0.55);
+        if (Math.abs(segMidY - l.refMidY) <= tol) {
+          target = l;
+          break;
+        }
+      }
+      if (!target) {
+        target = {
+          blockEl: seg.blockEl,
+          refMidY: segMidY,
+          refHeight: seg.rect.height,
+          segs: []
+        };
+        lines.push(target);
+      }
+      target.segs.push(seg);
+      if (!seg.isSup && !seg.isSub && seg.rect.height > target.refHeight) {
+        target.refHeight = seg.rect.height;
+        target.refMidY = segMidY;
+      }
+    });
+
+    // Track last line per blockEl (for justify alignment)
+    const lastLineOfBlock = new Map();
+    lines.forEach((l, idx) => lastLineOfBlock.set(l.blockEl, idx));
+
+    // 6. List markers (UL bullets / OL numbers)
+    container.querySelectorAll('li').forEach(li => {
+      if (li.closest('.no-print')) return;
+      const listEl = li.parentElement;
+      if (!listEl || (listEl.tagName !== 'UL' && listEl.tagName !== 'OL')) return;
+      const cs = getComputedStyle(li);
+      if (cs.display === 'none' || cs.listStyleType === 'none') return;
+
+      const liRect = li.getBoundingClientRect();
+      if (liRect.width <= 0 || liRect.height <= 0) return;
+
+      // Find first line belonging directly to this li (or inside its first inline text)
+      let firstLine = lines.find(l => l.blockEl === li);
+      if (!firstLine) {
+        firstLine = lines.find(l => li.contains(l.blockEl) && l.blockEl.closest('li') === li);
+      }
+
+      const fontSizePt = firstLine ? firstLine.segs[0].fontSizePt : (parseFloat(cs.fontSize) || 16) * pyToPt;
+      const liLeftPt = (liRect.left - sheetRect.left) * pxToPt;
+      const firstLineTopPt = firstLine
+        ? (Math.min(...firstLine.segs.map(s => s.rect.top)) - sheetRect.top) * pyToPt
+        : (liRect.top - sheetRect.top) * pyToPt;
+      const firstLineH = firstLine
+        ? (Math.max(...firstLine.segs.map(s => s.rect.height)) * pyToPt)
+        : fontSizePt * 1.15;
+      const baselineY = firstLineTopPt + firstLineH * 0.80;
+      const color = parseCssColor(cs.color) || { r: 17, g: 24, b: 39 };
+
+      if (listEl.tagName === 'UL') {
+        let depth = 0;
+        let p = listEl.parentElement;
+        while (p && container.contains(p)) {
+          if (p.tagName === 'UL' || p.tagName === 'OL') depth++;
+          p = p.parentElement;
+        }
+        const bx = liLeftPt - 9;
+        const by = baselineY - fontSizePt * 0.30;
+        const br = Math.max(1.6, Math.min(2.6, fontSizePt * 0.16));
+        pdf.setFillColor(color.r, color.g, color.b);
+        pdf.setDrawColor(color.r, color.g, color.b);
+        pdf.setLineWidth(0.75);
+        if (depth % 3 === 0) pdf.circle(bx, by, br, 'F');
+        else if (depth % 3 === 1) pdf.circle(bx, by, br, 'S');
+        else pdf.rect(bx - br, by - br, br * 2, br * 2, 'F');
+      } else {
+        const items = [...listEl.children].filter(c => c.tagName === 'LI');
+        const baseStart = Number.isFinite(Number(listEl.getAttribute('start'))) && listEl.getAttribute('start') !== null
+          ? Number(listEl.getAttribute('start'))
+          : 1;
+        let num = baseStart;
+        for (const item of items) {
+          const valAttr = item.getAttribute('value');
+          if (valAttr !== null && Number.isFinite(Number(valAttr))) num = Number(valAttr);
+          if (item === li) break;
+          num++;
+        }
+        const marker = formatOrderedMarker(num, cs.listStyleType);
+        pdf.setFont(mapCssFontToPdf(cs.fontFamily), 'normal');
+        pdf.setFontSize(fontSizePt);
+        pdf.setTextColor(color.r, color.g, color.b);
+        const mw = pdf.getTextWidth(marker);
+        pdf.text(marker, liLeftPt - 5 - mw, baselineY);
+      }
+    });
+
+    // 7. Render grouped text lines
+    const seenBlocks = new Set();
+    lines.forEach((line, lineIdx) => {
+      line.segs.sort((a, b) => a.rect.left - b.rect.left);
+      const isFirstInBlock = !seenBlocks.has(line.blockEl);
+      seenBlocks.add(line.blockEl);
+
+      // Trim soft wrap leading/trailing space
+      if (!isFirstInBlock && line.segs.length && !line.segs[0].isPre) {
+        line.segs[0].text = line.segs[0].text.replace(/^\s+/, '');
+      }
+      if (line.segs.length && !line.segs[line.segs.length - 1].isPre) {
+        const last = line.segs[line.segs.length - 1];
+        if (lineIdx !== lastLineOfBlock.get(line.blockEl)) {
+          last.text = last.text.replace(/\s+$/, '');
+        }
+      }
+      const activeSegs = line.segs.filter(s => s.text.length > 0);
+      if (!activeSegs.length) return;
+
+      // Measure PDF width of each segment
+      let totalPdfW = 0;
+      let totalChars = 0;
+      let spaceCount = 0;
+      activeSegs.forEach(seg => {
+        pdf.setFont(seg.pdfFamily, seg.pdfStyle);
+        pdf.setFontSize(seg.fontSizePt);
+        seg.pdfW = pdf.getTextWidth(seg.text);
+        totalPdfW += seg.pdfW;
+        totalChars += seg.text.length;
+        const sp = seg.text.match(/ /g);
+        if (sp) spaceCount += sp.length;
+      });
+
+      const firstRect = activeSegs[0].rect;
+      const lastRect = activeSegs[activeSegs.length - 1].rect;
+      const lineLeftPt = (firstRect.left - sheetRect.left) * pxToPt;
+      const lineRightPt = (lastRect.right - sheetRect.left) * pxToPt;
+      const lineBoxWidthPt = Math.max(1, lineRightPt - lineLeftPt);
+
+      const blockCs = getComputedStyle(line.blockEl);
+      const align = (blockCs.textAlign || 'left').toLowerCase();
+      const blockRect = line.blockEl.getBoundingClientRect();
+      const blockInnerLeftPt = (blockRect.left + (parseFloat(blockCs.paddingLeft) || 0) - sheetRect.left) * pxToPt;
+      const blockInnerRightPt = (blockRect.right - (parseFloat(blockCs.paddingRight) || 0) - sheetRect.left) * pxToPt;
+
+      let startX = lineLeftPt;
+      if (align === 'center') {
+        startX = ((lineLeftPt + lineRightPt) / 2) - totalPdfW / 2;
+      } else if (align === 'right' || align === 'end') {
+        startX = lineRightPt - totalPdfW;
+      }
+
+      // Compute baseline from non-sup/sub segments if available
+      const baseSegs = activeSegs.filter(s => !s.isSup && !s.isSub);
+      const refSegs = baseSegs.length ? baseSegs : activeSegs;
+      const refTopPt = (Math.min(...refSegs.map(s => s.rect.top)) - sheetRect.top) * pyToPt;
+      const refHPt = Math.max(...refSegs.map(s => s.rect.height)) * pyToPt;
+      const mainFontPt = Math.max(...refSegs.map(s => s.fontSizePt));
+      const mainBaselineY = refTopPt + refHPt * 0.80;
+
+      // Prevent horizontal overflow in cells/textboxes when PDF core font is slightly wider
+      let charSpace = 0;
+      const availW = Math.max(10, blockInnerRightPt - Math.max(blockInnerLeftPt, startX));
+      if (align !== 'center' && align !== 'right' && totalPdfW > availW + 1 && totalChars > 1) {
+        charSpace = Math.max(-0.45, (availW - totalPdfW) / totalChars);
+      }
+
+      const isJustified = align === 'justify' && lineIdx !== lastLineOfBlock.get(line.blockEl) && spaceCount > 0 && totalPdfW < lineBoxWidthPt * 0.99 && totalPdfW > lineBoxWidthPt * 0.45;
+      const extraPerSpace = isJustified ? (lineBoxWidthPt - totalPdfW) / spaceCount : 0;
+
+      let curX = startX;
+      activeSegs.forEach(seg => {
+        pdf.setFont(seg.pdfFamily, seg.pdfStyle);
+        pdf.setFontSize(seg.fontSizePt);
+
+        let drawY = mainBaselineY;
+        if (seg.isSup) drawY = mainBaselineY - mainFontPt * 0.30;
+        else if (seg.isSub) drawY = mainBaselineY + mainFontPt * 0.16;
+
+        const segTopPt = (seg.rect.top - sheetRect.top) * pyToPt;
+        const segHPt = seg.rect.height * pyToPt;
+        const segW = Math.max(0, seg.pdfW + charSpace * seg.text.length + (isJustified ? ((seg.text.match(/ /g) || []).length * extraPerSpace) : 0));
+
+        if (seg.bgHighlight) {
+          pdf.setFillColor(seg.bgHighlight.r, seg.bgHighlight.g, seg.bgHighlight.b);
+          pdf.rect(curX, segTopPt, segW, segHPt, 'F');
+        }
+
+        pdf.setTextColor(seg.textColor.r, seg.textColor.g, seg.textColor.b);
+        if (isJustified && seg.text.includes(' ')) {
+          const parts = seg.text.split(/( )/);
+          let wx = curX;
+          parts.forEach(part => {
+            if (part === ' ') {
+              wx += pdf.getTextWidth(' ') + extraPerSpace;
+            } else if (part.length) {
+              pdf.text(part, wx, drawY, charSpace ? { charSpace } : undefined);
+              wx += pdf.getTextWidth(part) + charSpace * part.length;
+            }
+          });
+        } else {
+          pdf.text(seg.text, curX, drawY, charSpace ? { charSpace } : undefined);
+        }
+
+        if (seg.underline) {
+          pdf.setDrawColor(seg.textColor.r, seg.textColor.g, seg.textColor.b);
+          pdf.setLineWidth(Math.max(0.5, seg.fontSizePt * 0.06));
+          const uy = drawY + seg.fontSizePt * 0.12;
+          pdf.line(curX, uy, curX + segW, uy);
+        }
+        if (seg.strike) {
+          pdf.setDrawColor(seg.textColor.r, seg.textColor.g, seg.textColor.b);
+          pdf.setLineWidth(Math.max(0.5, seg.fontSizePt * 0.06));
+          const sy = drawY - seg.fontSizePt * 0.28;
+          pdf.line(curX, sy, curX + segW, sy);
+        }
+        if (seg.linkHref) {
+          pdf.link(curX, segTopPt, segW, segHPt, { url: seg.linkHref });
+        }
+
+        curX += segW;
+      });
+    });
+  }
+
+  function polyVerticesPt(n, x, y, w, h, rot = -Math.PI / 2, inner = 0) {
+    const pts = [];
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const steps = inner ? n * 2 : n;
+    for (let i = 0; i < steps; i++) {
+      const r = inner && i % 2 ? inner : 1;
+      const ang = rot + (i * 2 * Math.PI) / steps;
+      pts.push([cx + Math.cos(ang) * (w / 2) * r, cy + Math.sin(ang) * (h / 2) * r]);
+    }
+    return pts;
+  }
+
+  function drawVectorPolygon(pdf, pts, fillCol, strokeCol, strokeW) {
+    if (!pts.length || (!fillCol && !strokeCol)) return;
+    if (fillCol) pdf.setFillColor(fillCol.r, fillCol.g, fillCol.b);
+    if (strokeCol) {
+      pdf.setDrawColor(strokeCol.r, strokeCol.g, strokeCol.b);
+      pdf.setLineWidth(strokeW);
+      pdf.setLineJoin('round');
+    }
+    pdf.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) pdf.lineTo(pts[i][0], pts[i][1]);
+    pdf.close();
+    if (fillCol && strokeCol) pdf.fillStroke();
+    else if (fillCol) pdf.fill();
+    else pdf.stroke();
+    pdf.setLineJoin('miter');
+  }
+
+  function renderFloatingObjectVectorPdf(pdf, obj, sheet, sheetRect, m, pxToPt, pyToPt) {
+    const x = (m.left + obj.x) * 72;
+    const y = (m.top + obj.y) * 72;
+    const w = obj.w * 72;
+    const h = obj.h * 72;
+    const swPt = (Number(obj.sw) || 0) * 0.75;
+    const half = swPt / 2;
+    const iw = Math.max(0.75, w - swPt);
+    const ih = Math.max(0.75, h - swPt);
+    const ix = x + half;
+    const iy = y + half;
+
+    const fillCol = parseCssColor(obj.fill);
+    const strokeCol = swPt > 0 ? parseCssColor(obj.stroke) : null;
+    const mode = fillCol && strokeCol ? 'FD' : fillCol ? 'F' : strokeCol ? 'S' : null;
+
+    if (fillCol) pdf.setFillColor(fillCol.r, fillCol.g, fillCol.b);
+    if (strokeCol) {
+      pdf.setDrawColor(strokeCol.r, strokeCol.g, strokeCol.b);
+      pdf.setLineWidth(swPt);
+    }
+
+    if (obj.type === 'text') {
+      if (fillCol) pdf.rect(x, y, w, h, 'F');
+      if (strokeCol) pdf.rect(ix, iy, iw, ih, 'S');
+    } else if (obj.type === 'rect') {
+      if (mode) pdf.rect(ix, iy, iw, ih, mode);
+    } else if (obj.type === 'round') {
+      if (mode) {
+        const rx = Math.min(iw, ih) * 0.18;
+        pdf.roundedRect(ix, iy, iw, ih, rx, rx, mode);
+      }
+    } else if (obj.type === 'ellipse') {
+      if (mode) pdf.ellipse(ix + iw / 2, iy + ih / 2, iw / 2, ih / 2, mode);
+    } else if (obj.type === 'triangle') {
+      drawVectorPolygon(pdf, [[ix + iw / 2, iy], [ix + iw, iy + ih], [ix, iy + ih]], fillCol, strokeCol, swPt);
+    } else if (obj.type === 'diamond') {
+      drawVectorPolygon(pdf, [[ix + iw / 2, iy], [ix + iw, iy + ih / 2], [ix + iw / 2, iy + ih], [ix, iy + ih / 2]], fillCol, strokeCol, swPt);
+    } else if (obj.type === 'star') {
+      drawVectorPolygon(pdf, polyVerticesPt(5, ix, iy, iw, ih, -Math.PI / 2, 0.42), fillCol, strokeCol, swPt);
+    } else if (obj.type === 'pentagon') {
+      drawVectorPolygon(pdf, polyVerticesPt(5, ix, iy, iw, ih, -Math.PI / 2, 0), fillCol, strokeCol, swPt);
+    } else if (obj.type === 'hexagon') {
+      drawVectorPolygon(pdf, polyVerticesPt(6, ix, iy, iw, ih, 0, 0), fillCol, strokeCol, swPt);
+    } else if (obj.type === 'line' || obj.type === 'arrow' || obj.type === 'double-arrow') {
+      const col = parseCssColor(obj.stroke) || { r: 21, g: 128, b: 61 };
+      const lw = Math.max(swPt, 0.75);
+      const cy = y + h / 2;
+      const head = Math.min(Math.max(lw * 4, 7.5), h > 0 ? Math.max(h, 9) : 9, iw / 2);
+      const hh = Math.max(head * 0.6, lw * 2.2);
+      const x1 = ix + (obj.type === 'double-arrow' ? head * 0.8 : 0);
+      const x2 = ix + (obj.type === 'line' ? iw : iw - head * 0.8);
+      pdf.setDrawColor(col.r, col.g, col.b);
+      pdf.setFillColor(col.r, col.g, col.b);
+      pdf.setLineWidth(lw);
+      pdf.setLineCap('round');
+      pdf.line(x1, cy, x2, cy);
+      pdf.setLineCap('butt');
+      if (obj.type !== 'line') {
+        pdf.triangle(ix + iw, cy, ix + iw - head, cy - hh, ix + iw - head, cy + hh, 'F');
+      }
+      if (obj.type === 'double-arrow') {
+        pdf.triangle(ix, cy, ix + head, cy - hh, ix + head, cy + hh, 'F');
+      }
+      return;
+    }
+
+    const domObj = sheet.querySelector(`.obj[data-oid="${obj.id}"] .obj-text`);
+    if (domObj && domObj.textContent.trim()) {
+      pdf.saveGraphicsState();
+      pdf.rect(x, y, w, h, null);
+      pdf.clip();
+      pdf.discardPath();
+      renderDomContainerVectorPdf(pdf, domObj, sheetRect, pxToPt, pyToPt);
+      pdf.restoreGraphicsState();
+    }
+  }
+
   document.getElementById('exp-pdf-download').addEventListener('click', () => {
     exportDropdown.classList.add('hidden');
-    if (typeof window.html2pdf === 'undefined') {
+    const jsPdfCtor = window.jspdf && window.jspdf.jsPDF;
+    if (!jsPdfCtor) {
       showToast('Using browser print dialog for PDF export...');
       window.print();
       return;
     }
+
+    clearCellSelection();
+    deselectObj();
+
     const doc = getActiveDoc();
     const { wIn, hIn } = getPaperDimensionsIn(doc.paper);
     const m = doc.paper.margins;
-    const contentWIn = Math.max(1, wIn - m.left - m.right);
     const prevZoom = zoom;
-    setZoom(1);
+    const prevTransition = paperZoomWrapper.style.transition;
 
-    const exportContainer = document.createElement('div');
-    exportContainer.style.width = `${contentWIn}in`;
-    exportContainer.style.margin = '0';
-    exportContainer.style.padding = '0';
-    exportContainer.style.background = '#ffffff';
+    showToast('Generating vector PDF...');
+    try {
+      paperZoomWrapper.style.transition = 'none';
+      setZoom(1);
+      void paperZoomWrapper.offsetWidth;
 
-    const sheets = [...pagesContainer.querySelectorAll('.paper-sheet')];
-    sheets.forEach((sheet, idx) => {
-      const pageClone = document.createElement('div');
-      pageClone.style.width = `${contentWIn}in`;
-      pageClone.style.background = '#ffffff';
-      pageClone.style.color = '#111827';
-      if (idx < sheets.length - 1) {
-        pageClone.style.pageBreakAfter = 'always';
-        pageClone.style.breakAfter = 'page';
-      }
-      const edClone = sheet.querySelector('.page-editor').cloneNode(true);
-      edClone.style.overflow = 'visible';
-      pageClone.appendChild(edClone);
-      const pageObjs = docObjects(doc).filter(o => o.page === idx);
-      if (pageObjs.length) {
-        const contentHIn = Math.max(1, hIn - m.top - m.bottom - 0.04);
-        pageClone.style.position = 'relative';
-        pageClone.style.height = `${contentHIn}in`;
-        const lay = document.createElement('div');
-        lay.style.cssText = 'position:absolute;inset:0;pointer-events:none;';
-        sheet.querySelectorAll('.obj').forEach(src => {
-          const c = src.cloneNode(true);
-          c.querySelectorAll('.obj-h').forEach(x => x.remove());
-          c.classList.remove('selected', 'editing');
-          lay.appendChild(c);
-        });
-        pageClone.appendChild(lay);
-      }
-      exportContainer.appendChild(pageClone);
-    });
-
-    showToast('Generating PDF...');
-    window.html2pdf()
-      .set({
-        margin: [m.top, m.right, m.bottom, m.left],
-        filename: safeFilename('pdf'),
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0 },
-        jsPDF: { unit: 'in', format: [wIn, hIn], orientation: doc.paper.orientation },
-        pagebreak: { mode: ['css', 'legacy'] }
-      })
-      .from(exportContainer)
-      .save()
-      .then(() => {
-        setZoom(prevZoom);
-        showToast('PDF downloaded');
-      })
-      .catch(() => {
-        setZoom(prevZoom);
-        window.print();
+      const wPt = wIn * 72;
+      const hPt = hIn * 72;
+      const pdf = new jsPdfCtor({
+        unit: 'pt',
+        format: [wPt, hPt],
+        orientation: doc.paper.orientation,
+        compress: true
       });
+      pdf.setProperties({ title: docTitleInput.value.trim() || 'Untitled Document' });
+
+      const sheets = [...pagesContainer.querySelectorAll('.paper-sheet')];
+      sheets.forEach((sheet, idx) => {
+        if (idx > 0) pdf.addPage([wPt, hPt], doc.paper.orientation);
+
+        const sheetRect = sheet.getBoundingClientRect();
+        const pxToPt = sheetRect.width > 0 ? wPt / sheetRect.width : 0.75;
+        const pyToPt = sheetRect.height > 0 ? hPt / sheetRect.height : 0.75;
+
+        const headerEl = sheet.querySelector('.paper-header');
+        if (headerEl && !headerEl.classList.contains('hidden')) {
+          renderDomContainerVectorPdf(pdf, headerEl, sheetRect, pxToPt, pyToPt);
+        }
+
+        const editorEl = sheet.querySelector('.page-editor');
+        renderDomContainerVectorPdf(pdf, editorEl, sheetRect, pxToPt, pyToPt);
+
+        const footerEl = sheet.querySelector('.paper-footer');
+        if (footerEl && !footerEl.classList.contains('hidden')) {
+          renderDomContainerVectorPdf(pdf, footerEl, sheetRect, pxToPt, pyToPt);
+        }
+
+        docObjects(doc)
+          .filter(o => o.page === idx)
+          .forEach(o => renderFloatingObjectVectorPdf(pdf, o, sheet, sheetRect, m, pxToPt, pyToPt));
+      });
+
+      pdf.save(safeFilename('pdf'));
+      showToast('Vector PDF downloaded');
+    } catch (err) {
+      console.error('Vector PDF export failed:', err);
+      showToast('Using browser print dialog for PDF export...');
+      window.print();
+    } finally {
+      setZoom(prevZoom);
+      paperZoomWrapper.style.transition = prevTransition;
+    }
   });
 
   document.getElementById('exp-html').addEventListener('click', () => {

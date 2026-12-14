@@ -14,8 +14,11 @@
     "url": "https://github.com/Bond-Writer/BondWriter/issues"
   },
   "scripts": {
-    "start": "npx --yes serve . -l 3000",
-    "check": "node --check app.js"
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check app.js && node --check server.js",
+    "lint": "node --check app.js && node --check server.js",
+    "check": "node --check app.js && node --check server.js"
   },
   "keywords": [
     "word-processor",
@@ -25,5 +28,9 @@
     "docx",
     "vercel",
     "static-site"
-  ]
+  ],
+  "dependencies": {
+    "express": "^5.3.0",
+    "jspdf": "^4.2.1"
+  }
 }
