@@ -19,7 +19,7 @@
 
 - [Features](#features)
 - [Quick start](#quick-start)
-- [Deploy to Vercel from GitHub](#deploy-to-vercel-from-github)
+- [Deploy your own copy](#deploy-your-own-copy)
 - [How to use it](#how-to-use-it)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Where your documents are stored](#where-your-documents-are-stored)
@@ -27,6 +27,7 @@
 - [Customizing](#customizing)
 - [Browser support](#browser-support)
 - [Known limitations](#known-limitations)
+- [Contributing](#contributing)
 - [Third-party software and license](#third-party-software-and-license)
 
 ## Features
@@ -69,34 +70,34 @@
 
 ## Quick start
 
-No install, no build step. It is plain HTML, CSS and JavaScript.
+No install and no build step. It is plain HTML, CSS and JavaScript.
 
 Run it locally (any static file server works):
 
 ```bash
-git clone https://github.com/<your-username>/<your-repo>.git
-cd <your-repo>
+git clone https://github.com/Bond-Writer/BondWriter.git
+cd BondWriter
 npm start            # serves http://localhost:3000   (or: python3 -m http.server 3000)
 ```
 
 Opening `index.html` directly from disk also works in most browsers, but a local server is recommended (some browsers restrict font loading from `file://`).
 
-## Deploy to Vercel from GitHub
+## Deploy your own copy
 
-1. Create a new repository on GitHub and push this project so that `index.html` sits at the **root** of the repo:
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial commit"
-   git branch -M main
-   git remote add origin https://github.com/<your-username>/<your-repo>.git
-   git push -u origin main
-   ```
-2. Go to [vercel.com/new](https://vercel.com/new), choose **Import Git Repository** and select the repo.
-3. Keep the defaults: **Framework Preset: Other**, **Build Command: empty**, **Output Directory: empty**, **Install Command: empty**. No environment variables are needed.
-4. Click **Deploy**. Every push to `main` redeploys automatically, and pull requests get preview URLs.
+BondWriter is a static site, so it works on any static host (Vercel, Netlify, GitHub Pages, Cloudflare Pages, or your own server).
 
-`vercel.json` already sets clean URLs, long-term caching for the font and library files, and a few safe security headers.
+**Vercel (one click):**
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FBond-Writer%2FBondWriter)
+
+Or do it manually:
+
+1. Fork this repository (or use it as the source for your own repository).
+2. Go to [vercel.com/new](https://vercel.com/new), choose **Import Git Repository** and select your fork.
+3. Keep the defaults: **Framework Preset: Other**, with **Build Command**, **Output Directory** and **Install Command** left empty. No environment variables are needed.
+4. Click **Deploy**. Every push to your main branch redeploys automatically.
+
+`vercel.json` already sets clean URLs, long-term caching for the font and library files, and a few safe security headers. On other hosts, publish the repository root (the folder that contains `index.html`) as-is.
 
 ## How to use it
 
@@ -172,6 +173,10 @@ Current Chrome, Edge, Firefox and Safari. Chromium browsers give the most accura
 - The editor uses the browser's built-in rich-text editing, so small differences between browsers are possible.
 - The in-app **Google Fonts** search needs an internet connection (the bundled fonts do not).
 
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run and check the project, and please [open an issue](https://github.com/Bond-Writer/BondWriter/issues) for bugs or feature requests.
+
 ## Third-party software and license
 
-BondWriter is released under the [MIT License](LICENSE). Bundled fonts and libraries keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Change the copyright holder in `LICENSE` to your own name before publishing.
+BondWriter is released under the [MIT License](LICENSE), Copyright (c) 2026 Jacob D. Dubal. Bundled fonts and libraries keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
