@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BondWriter — Browser Word Processor</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <meta name="theme-color" content="#16a34a" />
+  <link rel="stylesheet" href="fonts/fonts.css" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="vendor/lucide.min.js" defer></script>
+  <script src="vendor/html2pdf.bundle.min.js" defer></script>
+  <script src="vendor/jszip.min.js" defer></script>
+</head>
+<body data-theme="light">
+  <div id="app" class="app-shell">
+    <!-- Top Header / Title & File Bar -->
+    <header class="topbar no-print">
+      <div class="topbar-left">
+        <button id="btn-docs" class="icon-btn brand-btn" title="Documents" type="button">
+          <img class="brand-logo" src="icons/logo.svg" alt="BondWriter" width="32" height="32" />
+        </button>
+        <div class="doc-meta">
+          <input id="doc-title" class="doc-title-input" type="text" value="Untitled Document" aria-label="Document title" />
+          <div class="doc-subbar">
+            <span id="save-status" class="save-status">Saved locally</span>
+            <span class="dot-sep">·</span>
+            <button id="btn-paper-badge" class="paper-badge" type="button" title="Change bond paper size & margins">
+              Short (8.5 × 11 in) · Portrait
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-new-doc" class="btn-ghost" type="button" title="New document">
+          <i data-lucide="file-plus"></i>
+          <span class="hide-sm">New</span>
+        </button>
+        <label class="btn-ghost file-open-label" title="Open .txt, .md, or .html file">
+          <i data-lucide="folder-open"></i>
+          <span class="hide-sm">Open</span>
+          <input id="file-open-input" type="file" accept=".txt,.md,.html,.htm" hidden />
+        </label>
+        <button id="btn-find-toggle" class="btn-ghost" type="button" title="Find & Replace (Ctrl+F)">
+          <i data-lucide="search"></i>
+          <span class="hide-sm">Find</span>
+        </button>
+        <button id="btn-page-setup" class="btn-ghost" type="button" title="Bond Paper Size & Margins">
+          <i data-lucide="scaling"></i>
+          <span class="hide-sm">Paper Size</span>
+        </button>
+        <button id="btn-focus-mode" class="icon-btn" type="button" title="Focus Mode">
+          <i data-lucide="maximize-2"></i>
+        </button>
+        <button id="btn-theme-toggle" class="icon-btn" type="button" title="Toggle Dark/Light Workspace">
+          <i data-lucide="moon"></i>
+        </button>
+        <button id="btn-shortcuts" class="icon-btn" type="button" title="Keyboard Shortcuts">
+          <i data-lucide="help-circle"></i>
+        </button>
+        <button id="btn-docs-list" class="btn-ghost" type="button" title="Saved documents">
+          <i data-lucide="library"></i>
+          <span class="hide-sm">Documents</span>
+        </button>
+        <button id="btn-save-doc" class="btn-ghost btn-save" type="button" title="Save document (Ctrl/⌘ + S)">
+          <i data-lucide="save"></i>
+          <span class="hide-sm">Save</span>
+        </button>
+        <div class="dropdown-wrap">
+          <button id="btn-export-menu" class="btn-primary" type="button">
+            <i data-lucide="download"></i>
+            <span>Export / PDF</span>
+            <i data-lucide="chevron-down" class="chev"></i>
+          </button>
+          <div id="export-dropdown" class="dropdown-menu hidden" role="menu">
+            <button id="exp-pdf-download" class="dropdown-item" type="button">
+              <i data-lucide="file-down"></i>
+              <div>
+                <strong>Download PDF</strong>
+                <small>Instant .pdf at exact paper size</small>
+              </div>
+            </button>
+            <button id="exp-pdf-print" class="dropdown-item" type="button">
+              <i data-lucide="printer"></i>
+              <div>
+                <strong>Print / Save Vector PDF</strong>
+                <small>Crisp selectable text via print dialog</small>
+              </div>
+            </button>
+            <div class="dropdown-divider"></div>
+            <button id="exp-doc" class="dropdown-item" type="button">
+              <i data-lucide="file-type-2"></i>
+              <div>
+                <strong>Export as Word (.docx)</strong>
+                <small>Opens in Microsoft Word / LibreOffice</small>
+              </div>
+            </button>
+            <button id="exp-html" class="dropdown-item" type="button">
+              <i data-lucide="code"></i>
+              <div>
+                <strong>Export as HTML (.html)</strong>
+                <small>Standalone styled web page</small>
+              </div>
+            </button>
+            <button id="exp-md" class="dropdown-item" type="button">
+              <i data-lucide="hash"></i>
+              <div>
+                <strong>Export as Markdown (.md)</strong>
+                <small>Plain Markdown text</small>
+              </div>
+            </button>
+            <button id="exp-txt" class="dropdown-item" type="button">
+              <i data-lucide="align-left"></i>
+              <div>
+                <strong>Export as Plain Text (.txt)</strong>
+                <small>Unformatted text</small>
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Formatting Toolbar -->
+    <div id="toolbar" class="toolbar no-print" role="toolbar" aria-label="Formatting toolbar">
+      <!-- History -->
+      <div class="tb-group">
+        <button id="tb-undo" class="tb-btn" type="button" title="Undo (Ctrl+Z)"><i data-lucide="undo-2"></i></button>
+        <button id="tb-redo" class="tb-btn" type="button" title="Redo (Ctrl+Y)"><i data-lucide="redo-2"></i></button>
+      </div>
+
+      <!-- Block Style -->
+      <div class="tb-group">
+        <select id="tb-block" class="tb-select tb-select-sm" title="Paragraph style" aria-label="Paragraph style">
+          <option value="P">Normal</option>
+          <option value="H1">Heading 1</option>
+          <option value="H2">Heading 2</option>
+          <option value="H3">Heading 3</option>
+          <option value="BLOCKQUOTE">Quote</option>
+          <option value="PRE">Code Block</option>
+        </select>
+      </div>
+
+      <!-- Font Family, Google Fonts / Import & Size -->
+      <div class="tb-group">
+        <select id="tb-font" class="tb-select tb-select-font" title="Font family" aria-label="Font family">
+          <optgroup label="Sans-serif">
+          <option value="'Inter', sans-serif" selected>Inter</option>
+          <option value="Arial, Arimo, Helvetica, sans-serif">Arial</option>
+          <option value="Calibri, Carlito, sans-serif">Calibri</option>
+          <option value="'Roboto', sans-serif">Roboto</option>
+          <option value="'Open Sans', sans-serif">Open Sans</option>
+          <option value="'Lato', sans-serif">Lato</option>
+          <option value="'Montserrat', sans-serif">Montserrat</option>
+          <option value="'Poppins', sans-serif">Poppins</option>
+          <option value="'Nunito', sans-serif">Nunito</option>
+          <option value="'Source Sans 3', sans-serif">Source Sans 3</option>
+          <option value="'Oswald', sans-serif">Oswald</option>
+          <option value="'Bebas Neue', sans-serif">Bebas Neue</option>
+          </optgroup>
+          <optgroup label="Serif">
+          <option value="'Times New Roman', Tinos, Times, serif">Times New Roman</option>
+          <option value="Georgia, Gelasio, serif">Georgia</option>
+          <option value="Garamond, 'EB Garamond', serif">Garamond</option>
+          <option value="'Cormorant Garamond', serif">Cormorant Garamond</option>
+          <option value="'Lora', serif">Lora</option>
+          <option value="'Merriweather', serif">Merriweather</option>
+          <option value="'Playfair Display', serif">Playfair Display</option>
+          <option value="'Libre Baskerville', serif">Libre Baskerville</option>
+          <option value="'Crimson Text', serif">Crimson Text</option>
+          </optgroup>
+          <optgroup label="Monospace">
+          <option value="'Courier New', Cousine, monospace">Courier New</option>
+          <option value="'Fira Code', monospace">Fira Code</option>
+          <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+          </optgroup>
+          <optgroup label="Handwriting">
+          <option value="'Caveat', cursive">Caveat</option>
+          <option value="'Dancing Script', cursive">Dancing Script</option>
+          </optgroup>
+        </select>
+        <button id="btn-import-font" class="tb-btn tb-btn-text" type="button" title="Browse Google Fonts &amp; Import Local Fonts">
+          <i data-lucide="type"></i>
+          <span>Fonts</span>
+        </button>
+
+        <div class="size-stepper">
+          <button id="tb-size-dec" class="tb-btn" type="button" title="Decrease font size"><i data-lucide="minus"></i></button>
+          <select id="tb-size" class="tb-select tb-select-size" title="Font size (pt)" aria-label="Font size">
+            <option value="8">8</option>
+            <option value="9">9</option>
+            <option value="10">10</option>
+            <option value="11">11</option>
+            <option value="12" selected>12</option>
+            <option value="14">14</option>
+            <option value="16">16</option>
+            <option value="18">18</option>
+            <option value="20">20</option>
+            <option value="24">24</option>
+            <option value="28">28</option>
+            <option value="32">32</option>
+            <option value="36">36</option>
+            <option value="48">48</option>
+            <option value="72">72</option>
+          </select>
+          <button id="tb-size-inc" class="tb-btn" type="button" title="Increase font size"><i data-lucide="plus"></i></button>
+        </div>
+      </div>
+
+      <!-- Inline Formatting -->
+      <div class="tb-group">
+        <button id="tb-bold" class="tb-btn" data-cmd="bold" type="button" title="Bold (Ctrl+B)"><i data-lucide="bold"></i></button>
+        <button id="tb-italic" class="tb-btn" data-cmd="italic" type="button" title="Italic (Ctrl+I)"><i data-lucide="italic"></i></button>
+        <button id="tb-underline" class="tb-btn" data-cmd="underline" type="button" title="Underline (Ctrl+U)"><i data-lucide="underline"></i></button>
+        <button id="tb-strike" class="tb-btn" data-cmd="strikeThrough" type="button" title="Strikethrough"><i data-lucide="strikethrough"></i></button>
+        <button id="tb-sub" class="tb-btn" data-cmd="subscript" type="button" title="Subscript"><i data-lucide="subscript"></i></button>
+        <button id="tb-sup" class="tb-btn" data-cmd="superscript" type="button" title="Superscript"><i data-lucide="superscript"></i></button>
+      </div>
+
+      <!-- Colors -->
+      <div class="tb-group">
+        <label class="tb-color-btn" title="Text color">
+          <i data-lucide="palette"></i>
+          <input id="tb-forecolor" type="color" value="#1e293b" aria-label="Text color" />
+        </label>
+        <label class="tb-color-btn" title="Highlight color">
+          <i data-lucide="highlighter"></i>
+          <input id="tb-hilitecolor" type="color" value="#fef08a" aria-label="Highlight color" />
+        </label>
+      </div>
+
+      <!-- Alignment -->
+      <div class="tb-group">
+        <button id="tb-align-left" class="tb-btn" data-cmd="justifyLeft" type="button" title="Align Left"><i data-lucide="align-left"></i></button>
+        <button id="tb-align-center" class="tb-btn" data-cmd="justifyCenter" type="button" title="Align Center"><i data-lucide="align-center"></i></button>
+        <button id="tb-align-right" class="tb-btn" data-cmd="justifyRight" type="button" title="Align Right"><i data-lucide="align-right"></i></button>
+        <button id="tb-align-justify" class="tb-btn" data-cmd="justifyFull" type="button" title="Justify"><i data-lucide="align-justify"></i></button>
+      </div>
+
+      <!-- Lists & Line Spacing -->
+      <div class="tb-group">
+        <button id="tb-ul" class="tb-btn" data-cmd="insertUnorderedList" type="button" title="Bulleted List"><i data-lucide="list"></i></button>
+        <button id="tb-ol" class="tb-btn" data-cmd="insertOrderedList" type="button" title="Numbered List"><i data-lucide="list-ordered"></i></button>
+        <select id="tb-line-height" class="tb-select tb-select-xs" title="Line spacing" aria-label="Line spacing">
+          <option value="1.0">1.0×</option>
+          <option value="1.15">1.15×</option>
+          <option value="1.5" selected>1.5×</option>
+          <option value="2.0">2.0×</option>
+          <option value="2.5">2.5×</option>
+        </select>
+      </div>
+
+      <!-- Indent Options -->
+      <div class="tb-group">
+        <button id="tb-outdent" class="tb-btn" type="button" title="Decrease Left Indent"><i data-lucide="outdent"></i></button>
+        <button id="tb-indent" class="tb-btn" type="button" title="Increase Left Indent"><i data-lucide="indent"></i></button>
+        <button id="btn-indent-modal" class="tb-btn tb-btn-text" type="button" title="First-Line, Hanging & Paragraph Indents">
+          <i data-lucide="pilcrow"></i>
+          <span>Indents</span>
+        </button>
+      </div>
+
+      <!-- Insert & Table Style & New Page & Clear -->
+      <div class="tb-group">
+        <button id="btn-insert-link" class="tb-btn" type="button" title="Insert Link"><i data-lucide="link"></i></button>
+        <button id="btn-insert-table" class="tb-btn" type="button" title="Insert Table"><i data-lucide="table"></i></button>
+        <button id="btn-table-style" class="tb-btn tb-btn-text" type="button" title="Table Color, Borders & Rows/Cols">
+          <i data-lucide="grid"></i>
+          <span>Table Style</span>
+        </button>
+        <label class="tb-btn" title="Insert Image">
+          <i data-lucide="image"></i>
+          <input id="insert-image-input" type="file" accept="image/*" hidden />
+        </label>
+        <button id="btn-insert-textbox" class="tb-btn tb-btn-text" type="button" title="Insert a text box you can move and resize">
+          <i data-lucide="text-cursor-input"></i>
+          <span>Text Box</span>
+        </button>
+        <button id="btn-insert-shape" class="tb-btn tb-btn-text" type="button" title="Insert a shape">
+          <i data-lucide="shapes"></i>
+          <span>Shapes</span>
+        </button>
+        <button id="btn-insert-hr" class="tb-btn" type="button" title="Insert Horizontal Divider"><i data-lucide="minus"></i></button>
+        <button id="btn-insert-newpage" class="tb-btn tb-btn-text" type="button" title="Insert a new bond paper page after this page">
+          <i data-lucide="file-plus-2"></i>
+          <span>New Page</span>
+        </button>
+        <button id="btn-insert-date" class="tb-btn" type="button" title="Insert Today's Date"><i data-lucide="calendar"></i></button>
+        <button id="tb-clear" class="tb-btn" type="button" title="Clear Formatting"><i data-lucide="remove-formatting"></i></button>
+      </div>
+
+      <!-- Selected text box / shape controls -->
+      <div id="obj-group" class="tb-group obj-group hidden">
+        <span id="obj-label" class="obj-label">Shape</span>
+        <label class="obj-ctl" title="Fill color"><span>Fill</span><input id="obj-fill" type="color" value="#bbf7d0" /></label>
+        <button id="obj-fill-clear" class="tb-btn tb-btn-text" type="button" title="No fill">None</button>
+        <label class="obj-ctl" title="Outline color"><span>Line</span><input id="obj-stroke" type="color" value="#15803d" /></label>
+        <select id="obj-sw" class="tb-select tb-select-xs" title="Outline thickness" aria-label="Outline thickness">
+          <option value="0">0 px</option><option value="1">1 px</option><option value="2">2 px</option>
+          <option value="3">3 px</option><option value="4">4 px</option><option value="6">6 px</option><option value="8">8 px</option>
+        </select>
+        <label class="obj-ctl" title="Text color"><span>Text</span><input id="obj-color" type="color" value="#111827" /></label>
+        <button id="obj-bold" class="tb-btn" type="button" title="Bold text"><i data-lucide="bold"></i></button>
+        <button id="obj-front" class="tb-btn" type="button" title="Bring to front"><i data-lucide="bring-to-front"></i></button>
+        <button id="obj-back" class="tb-btn" type="button" title="Send to back"><i data-lucide="send-to-back"></i></button>
+        <button id="obj-dup" class="tb-btn" type="button" title="Duplicate"><i data-lucide="copy"></i></button>
+        <button id="obj-del" class="tb-btn" type="button" title="Delete (Del)"><i data-lucide="trash-2"></i></button>
+        <button id="obj-done" class="tb-btn tb-btn-text" type="button" title="Deselect (Esc)">Done</button>
+      </div>
+    </div>
+
+    <!-- Find & Replace Bar (Collapsible) -->
+    <div id="find-bar" class="find-bar hidden no-print">
+      <div class="find-inputs">
+        <input id="find-input" type="text" placeholder="Find text..." aria-label="Find text" />
+        <span id="find-count" class="find-count">0 matches</span>
+        <button id="find-prev" class="tb-btn" type="button" title="Previous match"><i data-lucide="chevron-up"></i></button>
+        <button id="find-next" class="tb-btn" type="button" title="Next match"><i data-lucide="chevron-down"></i></button>
+      </div>
+      <div class="find-inputs">
+        <input id="replace-input" type="text" placeholder="Replace with..." aria-label="Replace with" />
+        <button id="btn-replace-one" class="btn-sm" type="button">Replace</button>
+        <button id="btn-replace-all" class="btn-sm" type="button">Replace All</button>
+        <button id="find-close" class="tb-btn" type="button" title="Close Find & Replace"><i data-lucide="x"></i></button>
+      </div>
+    </div>
+
+    <!-- Workspace / Desk Area -->
+    <main id="workspace" class="workspace">
+      <div id="paper-zoom-wrapper" class="paper-zoom-wrapper">
+        <!-- Interactive Ruler -->
+        <div id="ruler-wrap" class="ruler-wrap no-print">
+          <div id="ruler" class="ruler" title="Shows paper width, margins, and active paragraph indent">
+            <div id="ruler-margin-left" class="ruler-margin"></div>
+            <div id="ruler-margin-right" class="ruler-margin"></div>
+            <div id="ruler-firstline-marker" class="ruler-marker firstline-marker" title="First-line indent"></div>
+            <div id="ruler-left-marker" class="ruler-marker left-marker" title="Left indent"></div>
+            <div id="ruler-ticks" class="ruler-ticks"></div>
+          </div>
+        </div>
+
+        <!-- Multi-Page Bond Paper Stack -->
+        <div id="pages-container" class="pages-container"></div>
+      </div>
+    </main>
+
+    <!-- Bottom Status Bar -->
+    <footer class="statusbar no-print">
+      <div class="status-left">
+        <span id="stat-words">0 words</span>
+        <span class="dot-sep">·</span>
+        <span id="stat-chars">0 chars</span>
+        <span class="dot-sep">·</span>
+        <span id="stat-read">0 min read</span>
+        <span class="dot-sep hide-sm">·</span>
+        <span id="stat-indent" class="hide-sm">Indent: 0 in (First: 0 in)</span>
+        <span class="dot-sep">·</span>
+        <span id="stat-pages" class="stat-pages">1 page</span>
+        <button id="btn-fit-pages" class="fit-pill hidden" type="button" title="Tighten spacing slightly to avoid wasting an extra sheet">Fit to 1 Page</button>
+        <button id="btn-reset-fit" class="btn-xs hidden" type="button" title="Restore original spacing">Reset Fit</button>
+      </div>
+      <div class="status-right">
+        <label class="toggle-chip" title="Show/Hide Header & Footer">
+          <input id="toggle-hf" type="checkbox" />
+          <span>Header/Footer</span>
+        </label>
+        <label class="toggle-chip hide-sm" title="Show/Hide Margin Guides">
+          <input id="toggle-guides" type="checkbox" checked />
+          <span>Guides</span>
+        </label>
+        <div class="zoom-controls">
+          <button id="zoom-out" class="tb-btn" type="button" title="Zoom out"><i data-lucide="zoom-out"></i></button>
+          <span id="zoom-label" class="zoom-label">100%</span>
+          <button id="zoom-in" class="tb-btn" type="button" title="Zoom in"><i data-lucide="zoom-in"></i></button>
+          <button id="zoom-fit" class="btn-xs" type="button" title="Fit paper to screen">Fit</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Modal: Bond Paper Size & Margins -->
+  <div id="modal-paper" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="modal-paper-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="modal-paper-title">Bond Paper Size &amp; Page Setup</h2>
+        <button class="tb-btn modal-close" data-close="modal-paper" type="button"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field">
+            <span>Paper Size Preset</span>
+            <select id="paper-preset">
+              <option value="short">Short / US Letter (8.5 × 11 in)</option>
+              <option value="long">Long / Folio (8.5 × 13 in)</option>
+              <option value="legal">US Legal (8.5 × 14 in)</option>
+              <option value="a4">A4 (210 × 297 mm)</option>
+              <option value="a5">A5 (148 × 210 mm)</option>
+              <option value="executive">Executive (7.25 × 10.5 in)</option>
+              <option value="custom">Custom Size...</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Orientation</span>
+            <select id="paper-orientation">
+              <option value="portrait">Portrait</option>
+              <option value="landscape">Landscape</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="custom-size-row" class="form-grid-3 hidden">
+          <label class="field">
+            <span>Width</span>
+            <input id="custom-width" type="number" step="0.05" min="2" max="40" value="8.5" />
+          </label>
+          <label class="field">
+            <span>Height</span>
+            <input id="custom-height" type="number" step="0.05" min="2" max="40" value="11" />
+          </label>
+          <label class="field">
+            <span>Unit</span>
+            <select id="custom-unit">
+              <option value="in">Inches (in)</option>
+              <option value="mm">Millimeters (mm)</option>
+              <option value="cm">Centimeters (cm)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="section-label">Margins (inches)</div>
+        <div class="preset-pills">
+          <button class="pill-btn" data-margin="1,1,1,1" type="button">Normal (1")</button>
+          <button class="pill-btn" data-margin="0.5,0.5,0.5,0.5" type="button">Narrow (0.5")</button>
+          <button class="pill-btn" data-margin="1,0.75,1,0.75" type="button">Moderate</button>
+          <button class="pill-btn" data-margin="1,1.5,1,1.5" type="button">Wide (1.5")</button>
+        </div>
+
+        <div class="form-grid-4">
+          <label class="field">
+            <span>Top</span>
+            <input id="margin-top" type="number" step="0.1" min="0" max="4" value="1" />
+          </label>
+          <label class="field">
+            <span>Right</span>
+            <input id="margin-right" type="number" step="0.1" min="0" max="4" value="1" />
+          </label>
+          <label class="field">
+            <span>Bottom</span>
+            <input id="margin-bottom" type="number" step="0.1" min="0" max="4" value="1" />
+          </label>
+          <label class="field">
+            <span>Left</span>
+            <input id="margin-left" type="number" step="0.1" min="0" max="4" value="1" />
+          </label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-ghost modal-close" data-close="modal-paper" type="button">Cancel</button>
+        <button id="btn-apply-paper" class="btn-primary" type="button">Apply Page Setup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Paragraph Indent & Spacing -->
+  <div id="modal-indent" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="modal-indent-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="modal-indent-title">Paragraph Indentation &amp; Spacing</h2>
+        <button class="tb-btn modal-close" data-close="modal-indent" type="button"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="section-label">Special Indent</div>
+        <div class="form-grid">
+          <label class="field">
+            <span>Special Type</span>
+            <select id="indent-special">
+              <option value="none">None</option>
+              <option value="first-line">First Line</option>
+              <option value="hanging">Hanging</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>By (inches)</span>
+            <input id="indent-special-val" type="number" step="0.05" min="0" max="3" value="0.5" />
+          </label>
+        </div>
+
+        <div class="preset-pills">
+          <button class="pill-btn" data-indent="none,0,0,0" type="button">Reset (0")</button>
+          <button class="pill-btn" data-indent="first-line,0.5,0,0" type="button">First Line 0.5"</button>
+          <button class="pill-btn" data-indent="first-line,0.25,0,0" type="button">First Line 0.25"</button>
+          <button class="pill-btn" data-indent="hanging,0.5,0,0" type="button">Hanging 0.5" (APA/MLA)</button>
+        </div>
+
+        <div class="section-label">Left &amp; Right Indentation (inches)</div>
+        <div class="form-grid">
+          <label class="field">
+            <span>Left Indent</span>
+            <input id="indent-left-val" type="number" step="0.1" min="0" max="4" value="0" />
+          </label>
+          <label class="field">
+            <span>Right Indent</span>
+            <input id="indent-right-val" type="number" step="0.1" min="0" max="4" value="0" />
+          </label>
+        </div>
+
+        <div class="section-label">Paragraph Spacing (pt)</div>
+        <div class="form-grid">
+          <label class="field">
+            <span>Space Before</span>
+            <input id="space-before-val" type="number" step="2" min="0" max="72" value="0" />
+          </label>
+          <label class="field">
+            <span>Space After</span>
+            <input id="space-after-val" type="number" step="2" min="0" max="72" value="8" />
+          </label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-ghost modal-close" data-close="modal-indent" type="button">Cancel</button>
+        <button id="btn-apply-indent" class="btn-primary" type="button">Apply to Paragraph</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Insert Table -->
+  <div id="modal-table" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="modal-table-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h2 id="modal-table-title">Insert Table</h2>
+        <button class="tb-btn modal-close" data-close="modal-table" type="button"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field">
+            <span>Rows</span>
+            <input id="table-rows" type="number" min="1" max="20" value="3" />
+          </label>
+          <label class="field">
+            <span>Columns</span>
+            <input id="table-cols" type="number" min="1" max="10" value="3" />
+          </label>
+        </div>
+        <label class="field">
+          <span>Design</span>
+          <select id="table-design"><option value="">Plain (default)</option></select>
+        </label>
+        <label class="checkbox-row">
+          <input id="table-header-row" type="checkbox" checked />
+          <span>Include shaded header row</span>
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-ghost modal-close" data-close="modal-table" type="button">Cancel</button>
+        <button id="btn-confirm-table" class="btn-primary" type="button">Insert Table</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Table Style, Colors & Borders -->
+  <div id="modal-table-style" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="modal-table-style-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-head">
+        <h2 id="modal-table-style-title">Table Colors, Borders &amp; Structure</h2>
+        <button class="tb-btn modal-close" data-close="modal-table-style" type="button"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="section-label">Table Design</div>
+        <div id="tbl-preset-gallery" class="tbl-gallery"></div>
+
+        <div class="section-label">Design Options</div>
+        <div class="side-toggles">
+          <label class="checkbox-row"><input id="tbl-opt-header" type="checkbox" checked /><span>Header row</span></label>
+          <label class="checkbox-row"><input id="tbl-opt-total" type="checkbox" /><span>Total row</span></label>
+          <label class="checkbox-row"><input id="tbl-opt-first" type="checkbox" /><span>First column</span></label>
+          <label class="checkbox-row"><input id="tbl-opt-last" type="checkbox" /><span>Last column</span></label>
+          <label class="checkbox-row"><input id="tbl-opt-bandrows" type="checkbox" checked /><span>Banded rows</span></label>
+          <label class="checkbox-row"><input id="tbl-opt-bandcols" type="checkbox" /><span>Banded columns</span></label>
+        </div>
+
+        <div class="section-label">Accent Color</div>
+        <div class="accent-row">
+          <div id="tbl-accent-swatches" class="swatch-row"></div>
+          <label class="obj-ctl" title="Custom accent color"><span>Custom</span><input id="tbl-accent-custom" type="color" value="#16a34a" /></label>
+          <button id="tbl-clear-design" class="btn-sm" type="button">Clear design</button>
+        </div>
+
+        <div class="section-label">Select Cells <span class="muted-inline">(or drag across cells, Shift+click a range, Ctrl/⌘+click to pick several)</span></div>
+        <div class="preset-pills">
+          <button id="tbl-sel-row" class="pill-btn" type="button">Current row</button>
+          <button id="tbl-sel-col" class="pill-btn" type="button">Current column</button>
+          <button id="tbl-sel-all" class="pill-btn" type="button">Whole table</button>
+        </div>
+
+        <div class="section-label">Manual Fill &amp; Borders</div>
+        <div class="form-grid">
+          <label class="field">
+            <span>Apply To</span>
+            <select id="tbl-scope">
+              <option value="table">Entire table</option>
+              <option value="selection">Selected cells (none yet)</option>
+              <option value="cell">Current cell</option>
+              <option value="row">Current row</option>
+              <option value="column">Current column</option>
+              <option value="header">Header row</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Cell / Table Fill Color</span>
+            <div class="color-row">
+              <input id="tbl-bg-color" type="color" value="#ffffff" />
+              <button id="tbl-bg-clear" class="btn-sm" type="button">Transparent</button>
+            </div>
+          </label>
+        </div>
+
+        <div class="section-label">Border Presets</div>
+        <div class="preset-pills">
+          <button class="pill-btn" data-tbl-preset="all" type="button">All Borders</button>
+          <button class="pill-btn" data-tbl-preset="none" type="button">No Border</button>
+          <button class="pill-btn" data-tbl-preset="outer" type="button">Outer Only</button>
+          <button class="pill-btn" data-tbl-preset="horizontal" type="button">Horizontal Only</button>
+          <button class="pill-btn" data-tbl-preset="left" type="button">Left Only</button>
+          <button class="pill-btn" data-tbl-preset="right" type="button">Right Only</button>
+          <button class="pill-btn" data-tbl-preset="top" type="button">Top Only</button>
+          <button class="pill-btn" data-tbl-preset="bottom" type="button">Bottom Only</button>
+        </div>
+
+        <div class="section-label">Custom Border Sides</div>
+        <div class="side-toggles">
+          <label class="checkbox-row"><input id="tbl-side-top" type="checkbox" checked /><span>Top</span></label>
+          <label class="checkbox-row"><input id="tbl-side-right" type="checkbox" checked /><span>Right</span></label>
+          <label class="checkbox-row"><input id="tbl-side-bottom" type="checkbox" checked /><span>Bottom</span></label>
+          <label class="checkbox-row"><input id="tbl-side-left" type="checkbox" checked /><span>Left</span></label>
+        </div>
+
+        <div class="form-grid-3">
+          <label class="field">
+            <span>Border Color</span>
+            <input id="tbl-border-color" type="color" value="#cbd5e1" />
+          </label>
+          <label class="field">
+            <span>Thickness (px)</span>
+            <input id="tbl-border-width" type="number" min="0" max="12" step="0.5" value="1" />
+          </label>
+          <label class="field">
+            <span>Style</span>
+            <select id="tbl-border-style">
+              <option value="solid">Solid</option>
+              <option value="dashed">Dashed</option>
+              <option value="dotted">Dotted</option>
+              <option value="double">Double</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="section-label">Rows &amp; Columns</div>
+        <div class="preset-pills">
+          <button id="tbl-add-row" class="btn-sm" type="button">+ Add Row</button>
+          <button id="tbl-del-row" class="btn-sm" type="button">- Delete Row</button>
+          <button id="tbl-add-col" class="btn-sm" type="button">+ Add Col</button>
+          <button id="tbl-del-col" class="btn-sm" type="button">- Delete Col</button>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-ghost modal-close" data-close="modal-table-style" type="button">Cancel</button>
+        <button id="btn-apply-table-style" class="btn-primary" type="button">Apply Fill &amp; Borders</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Google Fonts Library & Local Font Import -->
+  <div id="modal-font" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="modal-font-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="modal-font-title">Google Fonts Library &amp; Local Fonts</h2>
+        <button class="tb-btn modal-close" data-close="modal-font" type="button"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="section-label">Search &amp; Download Any Google Font (Saved Locally)</div>
+        <div class="form-grid" style="grid-template-columns: 1fr auto;">
+          <input id="google-font-search" class="inline-input" type="text" placeholder="Search 1,500+ Google Fonts (e.g., Poppins, Cinzel)..." />
+          <button id="btn-download-typed-font" class="btn-primary" type="button">Download</button>
+        </div>
+        <div id="google-fonts-list" class="font-catalog-list"></div>
+
+        <div class="section-label">Saved in Browser (Works Offline)</div>
+        <div id="saved-fonts-list" class="saved-fonts-pills"></div>
+
+        <div class="section-label">Or Upload Local Font File (.ttf, .otf, .woff, .woff2)</div>
+        <div class="form-grid" style="grid-template-columns: 1fr auto;">
+          <input id="custom-font-name" class="inline-input" type="text" placeholder="Font Display Name (optional)" />
+          <label class="btn-ghost file-open-label">
+            <i data-lucide="upload"></i>
+            <span id="custom-font-file-label">Upload File</span>
+            <input id="custom-font-file" type="file" accept=".ttf,.otf,.woff,.woff2" hidden />
+          </label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-ghost modal-close" data-close="modal-font" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Insert Link -->
+  <div id="modal-link" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="modal-link-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h2 id="modal-link-title">Insert Hyperlink</h2>
+        <button class="tb-btn modal-close" data-close="modal-link" type="button"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span>URL</span>
+          <input id="link-url" type="url" placeholder="https://example.com" />
+        </label>
+        <label class="field">
+          <span>Display Text (optional)</span>
+          <input id="link-text" type="text" placeholder="Click here" />
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-ghost modal-close" data-close="modal-link" type="button">Cancel</button>
+        <button id="btn-confirm-link" class="btn-primary" type="button">Insert Link</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Saved Documents -->
+  <div id="modal-docs" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="modal-docs-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="modal-docs-title">Saved Documents</h2>
+        <button class="tb-btn modal-close" data-close="modal-docs" type="button"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <p class="muted-note">Documents are saved on this device, in this browser only. Changes autosave, and <strong>Save</strong> (Ctrl/⌘ + S) saves instantly.</p>
+        <input id="docs-search" class="inline-input docs-search" type="search" placeholder="Search documents..." aria-label="Search documents" />
+        <div id="docs-list" class="docs-list"></div>
+      </div>
+      <div class="modal-foot">
+        <button id="btn-docs-copy" class="btn-ghost" type="button">Save Current as Copy</button>
+        <button id="btn-docs-new" class="btn-primary" type="button">New Blank Document</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Keyboard Shortcuts -->
+  <div id="modal-shortcuts" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="modal-shortcuts-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h2 id="modal-shortcuts-title">Keyboard Shortcuts</h2>
+        <button class="tb-btn modal-close" data-close="modal-shortcuts" type="button"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body shortcuts-list">
+        <div class="sc-row"><span>Bold / Italic / Underline</span><kbd>Ctrl/⌘ + B / I / U</kbd></div>
+        <div class="sc-row"><span>Undo / Redo</span><kbd>Ctrl/⌘ + Z / Y</kbd></div>
+        <div class="sc-row"><span>Save document</span><kbd>Ctrl/⌘ + S</kbd></div>
+        <div class="sc-row"><span>Move / delete selected shape</span><kbd>Arrows / Del</kbd></div>
+        <div class="sc-row"><span>Find &amp; Replace</span><kbd>Ctrl/⌘ + F</kbd></div>
+        <div class="sc-row"><span>Print / Save Vector PDF</span><kbd>Ctrl/⌘ + P</kbd></div>
+        <div class="sc-row"><span>Tab Indent (in paragraph)</span><kbd>Tab / Shift+Tab</kbd></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast" class="toast hidden no-print" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

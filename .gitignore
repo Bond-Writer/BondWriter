@@ -1,0 +1,15 @@
+# Dependencies / build output (none required, kept for future tooling)
+node_modules/
+dist/
+.vercel/
+
+# Environment files
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log

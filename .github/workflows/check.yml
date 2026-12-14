@@ -1,0 +1,21 @@
+name: Check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Syntax check app.js
+        run: node --check app.js
+      - name: Make sure every referenced local file exists
+        run: |
+          for f in index.html styles.css app.js favicon.svg fonts/fonts.css vendor/lucide.min.js vendor/html2pdf.bundle.min.js vendor/jszip.min.js icons/logo.svg; do
+            test -f "$f" || { echo "Missing $f"; exit 1; }
+          done

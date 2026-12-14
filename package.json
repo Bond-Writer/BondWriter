@@ -1,0 +1,12 @@
+{
+  "name": "bondwriter",
+  "version": "1.0.0",
+  "description": "BondWriter - a zero-build, browser-based word processor with bond paper sizes, fonts, tables, shapes and PDF/Word export.",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "npx --yes serve . -l 3000",
+    "check": "node --check app.js"
+  },
+  "keywords": ["word-processor", "editor", "bond-paper", "pdf", "docx", "vercel", "static-site"]
+}
