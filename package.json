@@ -4,9 +4,26 @@
   "description": "BondWriter - a zero-build, browser-based word processor with bond paper sizes, fonts, tables, shapes and PDF/Word export.",
   "private": true,
   "license": "MIT",
+  "author": "Jacob D. Dubal",
+  "homepage": "https://github.com/Bond-Writer/BondWriter#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bond-Writer/BondWriter.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Bond-Writer/BondWriter/issues"
+  },
   "scripts": {
     "start": "npx --yes serve . -l 3000",
     "check": "node --check app.js"
   },
-  "keywords": ["word-processor", "editor", "bond-paper", "pdf", "docx", "vercel", "static-site"]
+  "keywords": [
+    "word-processor",
+    "editor",
+    "bond-paper",
+    "pdf",
+    "docx",
+    "vercel",
+    "static-site"
+  ]
 }
