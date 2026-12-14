@@ -53,6 +53,7 @@
 
 **Documents**
 - Autosave, a **Save** button (Ctrl/Cmd + S) and a searchable **Documents** list with open, duplicate, delete and *Save a copy*.
+- **Undo / Redo** that covers text, formatting, tables, shapes, page setup and images, with a 2 MB history budget (unchanged pages and images are stored once, so that goes a long way). Starting a new change after undoing clears the redo steps, like any editor.
 - Find & replace, insert link / image / table / page break / date, focus mode, light and **pure-black dark** theme, word, character and reading-time counts.
 
 **Export**
@@ -116,7 +117,7 @@ Opening `index.html` directly from disk also works in most browsers, but a local
 | Action | Shortcut |
 | --- | --- |
 | Bold / Italic / Underline | Ctrl/Cmd + B / I / U |
-| Undo / Redo | Ctrl/Cmd + Z / Y |
+| Undo / Redo | Ctrl/Cmd + Z / Y (or Ctrl/Cmd + Shift + Z) |
 | Save document | Ctrl/Cmd + S |
 | Find & replace | Ctrl/Cmd + F |
 | Print / Save vector PDF | Ctrl/Cmd + P |
@@ -165,7 +166,8 @@ Current Chrome, Edge, Firefox and Safari. Chromium browsers give the most accura
 ## Known limitations
 
 - Text boxes and shapes appear in the editor, in **Print / PDF** and in **Download PDF**, but are not included in Word, HTML, Markdown or plain-text export.
-- Shapes stay on the page where they were added, and there is no undo for moving, resizing or deleting them.
+- Shapes stay on the page where they were added.
+- Undo history is kept for the open document only and is cleared when you switch documents or reload the page.
 - Word export is a lightweight `.docx` writer. Complex formatting may differ slightly from the on-screen layout.
 - The editor uses the browser's built-in rich-text editing, so small differences between browsers are possible.
 - The in-app **Google Fonts** search needs an internet connection (the bundled fonts do not).
