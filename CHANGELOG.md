@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix: Undo / Redo now work reliably for text, formatting, tables, shapes, page setup and images, using BondWriter's own history (2 MB budget) instead of the browser's, which broke after page re-rendering.
+
 ## 1.0.0
 
 - Fonts: 25 self-hosted fonts in grouped dropdown with live previews; font changes apply instantly (caret, selection and empty lines) and survive indent / line-spacing changes.

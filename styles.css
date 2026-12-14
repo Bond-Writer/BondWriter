@@ -1275,3 +1275,6 @@ body[data-theme="dark"] .modal-card { box-shadow: 0 0 0 1px #262626, 0 24px 48px
 .pages-container.cell-selecting { user-select: none; cursor: cell; }
 .pages-container.cell-selecting *::selection { background: transparent; }
 @media print { .editor td.cell-selected, .editor th.cell-selected { outline: none; background-image: none; } }
+
+.tb-btn:disabled { opacity: 0.35; cursor: default; }
+.tb-btn:disabled:hover { background: transparent; }

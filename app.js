@@ -214,6 +214,7 @@
   }
 
   function scheduleSave() {
+    scheduleHistory();
     saveStatus.textContent = 'Saving...';
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 350);
@@ -591,6 +592,7 @@
     document.getElementById('toggle-hf').checked = Boolean(doc.showHF);
     applyPaperLayout(doc);
     updateStats();
+    if (!restoringHistory) resetHistory();
   }
 
   // Live Page Status & Fit-to-N-Pages Auto-Squeeze
@@ -1266,8 +1268,6 @@
   });
 
   // Toolbar bindings
-  document.getElementById('tb-undo').addEventListener('click', () => execCmd('undo'));
-  document.getElementById('tb-redo').addEventListener('click', () => execCmd('redo'));
 
   document.querySelectorAll('[data-cmd]').forEach(btn => {
     btn.addEventListener('click', () => execCmd(btn.dataset.cmd));
@@ -2854,7 +2854,7 @@
     });
     t.addEventListener('blur', () => stopEditingObj());
     t.addEventListener('keydown', (e) => {
-      e.stopPropagation();
+      if (!(e.ctrlKey || e.metaKey)) e.stopPropagation();
       if (e.key === 'Escape') { t.blur(); }
     });
     el.addEventListener('dblclick', (e) => { if (!e.target.classList.contains('obj-h')) startEditingObj(o.id); });
@@ -3131,6 +3131,233 @@
       patchSelectedObj({ x: Math.max(0, o.x + d[0]), y: Math.max(0, o.y + d[1]) });
     }
   });
+
+  // ===== Undo / Redo (own history, 2 MB budget) =====
+  // The browser's native undo breaks as soon as we re-render pages, move shapes or restyle
+  // tables, so BondWriter keeps its own snapshot history. Unchanged pages share memory
+  // between snapshots, and embedded images are stored once, so 2 MB goes a long way.
+  const HISTORY_LIMIT_BYTES = 2 * 1024 * 1024;
+  const HISTORY_IDLE_MS = 450;
+  const HISTORY_MAX_BURST_MS = 2500;
+  let hist = [];
+  let histPos = -1;
+  let histTimer = null;
+  let histFirstChangeAt = 0;
+  let restoringHistory = false;
+  let histImages = new Map();   // data-URI -> id
+  let histImageList = [];       // id -> data-URI
+  let histImageBytes = 0;
+
+  const undoBtn = document.getElementById('tb-undo');
+  const redoBtn = document.getElementById('tb-redo');
+
+  function histCaret() {
+    const sel = window.getSelection();
+    const eds = getAllPageEditors();
+    if (!sel || sel.rangeCount === 0) return null;
+    const idx = eds.findIndex(ed => ed.contains(sel.anchorNode));
+    if (idx < 0) return null;
+    const r = document.createRange();
+    r.selectNodeContents(eds[idx]);
+    r.setEnd(sel.anchorNode, sel.anchorOffset);
+    return { page: idx, off: r.toString().length };
+  }
+
+  function histRestoreCaret(c) {
+    if (!c) return;
+    const ed = getAllPageEditors()[c.page];
+    if (!ed) return;
+    const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+    let left = c.off, node = null, pos = 0;
+    while (walker.nextNode()) {
+      node = walker.currentNode;
+      if (left <= node.nodeValue.length) { pos = left; break; }
+      left -= node.nodeValue.length;
+      pos = node.nodeValue.length;
+    }
+    ed.focus();
+    const r = document.createRange();
+    if (node) { r.setStart(node, pos); } else { r.setStart(ed, 0); }
+    r.collapse(true);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    activeEditor = ed;
+  }
+
+  function histPackHtml(html) {
+    return html.replace(/data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]{200,}/gi, (m) => {
+      let id = histImages.get(m);
+      if (id === undefined) {
+        id = histImageList.length;
+        histImages.set(m, id);
+        histImageList.push(m);
+        histImageBytes += m.length;
+      }
+      return `data:__hist__/${id}`;
+    });
+  }
+
+  function histUnpackHtml(html) {
+    return html.replace(/data:__hist__\/(\d+)/g, (m, id) => histImageList[Number(id)] || m);
+  }
+
+  function captureState() {
+    const doc = getActiveDoc();
+    const header = pagesContainer.querySelector('.paper-header');
+    const footer = pagesContainer.querySelector('.paper-footer');
+    return {
+      pages: getAllPageEditors().map(ed => histPackHtml(ed.innerHTML.replace(/\s*class="cell-selected"/g, ''))),
+      objs: JSON.stringify(docObjects(doc)),
+      header: header ? header.innerHTML : '',
+      footer: footer ? footer.innerHTML : '',
+      paper: JSON.stringify(doc.paper),
+      showHF: Boolean(doc.showHF),
+      caret: histCaret()
+    };
+  }
+
+  function sameState(a, b) {
+    if (!a || !b) return false;
+    if (a.pages.length !== b.pages.length) return false;
+    for (let i = 0; i < a.pages.length; i++) if (a.pages[i] !== b.pages[i]) return false;
+    return a.objs === b.objs && a.header === b.header && a.footer === b.footer && a.paper === b.paper && a.showHF === b.showHF;
+  }
+
+  function stateBytes(st, prev) {
+    let n = st.objs.length + st.header.length + st.footer.length + st.paper.length;
+    st.pages.forEach((p, i) => { if (!prev || prev.pages[i] !== p) n += p.length; });
+    return n;
+  }
+
+  function histTotal() {
+    return hist.reduce((s, h) => s + h.cost, 0) + histImageBytes;
+  }
+
+  function trimHistory() {
+    while (hist.length > 1 && histTotal() > HISTORY_LIMIT_BYTES) {
+      hist.shift();
+      histPos -= 1;
+      hist[0].cost = stateBytes(hist[0].state, null); // no longer shares memory with a predecessor
+    }
+    if (histPos < 0) histPos = 0;
+  }
+
+  function updateHistoryButtons() {
+    const canUndo = histPos > 0 || Boolean(histTimer);
+    const canRedo = histPos >= 0 && histPos < hist.length - 1;
+    if (undoBtn) { undoBtn.disabled = !canUndo; undoBtn.title = `Undo (Ctrl+Z)${histPos > 0 ? ` - ${histPos} step${histPos === 1 ? '' : 's'} available` : ''}`; }
+    if (redoBtn) { redoBtn.disabled = !canRedo; redoBtn.title = `Redo (Ctrl+Y)${canRedo ? ` - ${hist.length - 1 - histPos} step${hist.length - 1 - histPos === 1 ? '' : 's'} available` : ''}`; }
+  }
+
+  function resetHistory() {
+    clearTimeout(histTimer);
+    histTimer = null;
+    histImages = new Map();
+    histImageList = [];
+    histImageBytes = 0;
+    const st = captureState();
+    hist = [{ state: st, cost: stateBytes(st, null) }];
+    histPos = 0;
+    updateHistoryButtons();
+  }
+
+  function commitHistory() {
+    clearTimeout(histTimer);
+    histTimer = null;
+    histFirstChangeAt = 0;
+    if (restoringHistory || hist.length === 0) { updateHistoryButtons(); return; }
+    const cur = hist[histPos].state;
+    const st = captureState();
+    // reuse identical page strings so memory is shared and cost is only the changed pages
+    st.pages = st.pages.map((p, i) => (cur.pages[i] === p ? cur.pages[i] : p));
+    if (sameState(cur, st)) { cur.caret = st.caret || cur.caret; updateHistoryButtons(); return; }
+    hist.length = histPos + 1; // a new change discards the redo branch
+    hist.push({ state: st, cost: stateBytes(st, cur) });
+    histPos = hist.length - 1;
+    trimHistory();
+    updateHistoryButtons();
+  }
+
+  function scheduleHistory() {
+    if (restoringHistory) return;
+    const now = Date.now();
+    if (!histFirstChangeAt) histFirstChangeAt = now;
+    clearTimeout(histTimer);
+    if (now - histFirstChangeAt > HISTORY_MAX_BURST_MS) { commitHistory(); return; }
+    histTimer = setTimeout(commitHistory, HISTORY_IDLE_MS);
+    updateHistoryButtons();
+  }
+
+  function flushHistory() {
+    if (histTimer) commitHistory();
+  }
+
+  function applyHistoryState(st) {
+    const doc = getActiveDoc();
+    const ws = document.getElementById('workspace');
+    const scrollTop = ws.scrollTop;
+    restoringHistory = true;
+    try {
+      doc.pages = st.pages.map(histUnpackHtml);
+      doc.objects = JSON.parse(st.objs);
+      doc.header = st.header;
+      doc.footer = st.footer;
+      doc.paper = JSON.parse(st.paper);
+      doc.showHF = st.showHF;
+      selectedObjId = null;
+      editingObjId = null;
+      loadDocIntoEditor(doc);
+      refreshSelectionUI();
+      ws.scrollTop = scrollTop;
+      histRestoreCaret(st.caret);
+    } finally {
+      restoringHistory = false;
+    }
+    saveNow();
+    updateHistoryButtons();
+  }
+
+  function undo() {
+    flushHistory();
+    if (histPos <= 0) { showToast('Nothing to undo'); return; }
+    histPos -= 1;
+    applyHistoryState(hist[histPos].state);
+  }
+
+  function redo() {
+    flushHistory();
+    if (histPos >= hist.length - 1) { showToast('Nothing to redo'); return; }
+    histPos += 1;
+    applyHistoryState(hist[histPos].state);
+  }
+
+  undoBtn.addEventListener('click', undo);
+  redoBtn.addEventListener('click', redo);
+
+  // Commit pending typing before a toolbar / dialog action so each action is its own step
+  document.getElementById('toolbar').addEventListener('pointerdown', flushHistory, true);
+  document.addEventListener('pointerdown', (e) => {
+    if (e.target.closest && (e.target.closest('.modal-card button') || e.target.closest('.obj') || e.target.closest('.shape-item'))) flushHistory();
+  }, true);
+
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    const isUndo = k === 'z' && !e.shiftKey;
+    const isRedo = k === 'y' || (k === 'z' && e.shiftKey);
+    if (!isUndo && !isRedo) return;
+    if (e.target.closest && e.target.closest('input, textarea, select')) return; // let text fields keep native undo
+    e.preventDefault();
+    if (isUndo) undo(); else redo();
+  }, true);
+
+  document.addEventListener('beforeinput', (e) => {
+    if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return;
+    if (e.target.closest && e.target.closest('input, textarea, select')) return;
+    e.preventDefault();
+    if (e.inputType === 'historyUndo') undo(); else redo();
+  }, true);
 
   // Init
   const savedTheme = safeGetStorage(THEME_KEY);
