@@ -16,6 +16,6 @@ jobs:
         run: node --check app.js
       - name: Make sure every referenced local file exists
         run: |
-          for f in index.html styles.css app.js favicon.svg fonts/fonts.css vendor/lucide.min.js vendor/html2pdf.bundle.min.js vendor/jszip.min.js icons/logo.svg; do
+          for f in index.html styles.css app.js favicon.svg fonts/fonts.css vendor/lucide.min.js vendor/jspdf.umd.min.js vendor/jszip.min.js icons/logo.svg; do
             test -f "$f" || { echo "Missing $f"; exit 1; }
           done
