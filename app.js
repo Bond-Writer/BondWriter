@@ -86,6 +86,7 @@
 
   // DOM Elements
   const pagesContainer = document.getElementById('pages-container');
+  const paperZoomStage = document.getElementById('paper-zoom-stage');
   const paperZoomWrapper = document.getElementById('paper-zoom-wrapper');
   const docTitleInput = document.getElementById('doc-title');
   const saveStatus = document.getElementById('save-status');
@@ -102,6 +103,7 @@
   let activeDocId = null;
   let activeEditor = null;
   let zoom = 1;
+  let autoFitActive = false;
   let savedSelection = null;
   let saveTimer = null;
   let activeTableCell = null;
@@ -575,6 +577,8 @@
     updateRulerMarkers();
     autoPaginateFrom(0);
     updatePageStatusUI();
+    if (autoFitActive) fitPaperToScreen();
+    else syncZoomStage();
   }
 
   function loadDocIntoEditor(doc) {
@@ -2321,15 +2325,77 @@
     e.target.value = '';
   });
 
-  // Export Menu & Exporters
+  // Export Menu, Mobile More Menu & Exporters
   const exportBtn = document.getElementById('btn-export-menu');
   const exportDropdown = document.getElementById('export-dropdown');
+  const moreBtn = document.getElementById('btn-more-menu');
+  const moreDropdown = document.getElementById('more-dropdown');
+
+  function syncMoreMenuLabels() {
+    const hf = document.getElementById('toggle-hf');
+    const guides = document.getElementById('toggle-guides');
+    const hfState = document.getElementById('more-hf-state');
+    const guidesState = document.getElementById('more-guides-state');
+    const themeLbl = document.getElementById('more-theme-label');
+    if (hfState && hf) hfState.textContent = hf.checked ? 'Visible' : 'Hidden';
+    if (guidesState && guides) guidesState.textContent = guides.checked ? 'Visible' : 'Hidden';
+    if (themeLbl) themeLbl.textContent = document.body.dataset.theme === 'dark' ? 'Light Mode' : 'Dark Mode';
+  }
+
+  function closeMenus() {
+    exportDropdown.classList.add('hidden');
+    if (moreDropdown) moreDropdown.classList.add('hidden');
+    if (moreBtn) moreBtn.setAttribute('aria-expanded', 'false');
+    const sm = document.getElementById('shape-menu');
+    if (sm) sm.classList.add('hidden');
+  }
 
   exportBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    exportDropdown.classList.toggle('hidden');
+    const opening = exportDropdown.classList.contains('hidden');
+    closeMenus();
+    if (opening) exportDropdown.classList.remove('hidden');
   });
-  document.addEventListener('click', () => exportDropdown.classList.add('hidden'));
+
+  if (moreBtn && moreDropdown) {
+    moreBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const opening = moreDropdown.classList.contains('hidden');
+      closeMenus();
+      if (opening) {
+        syncMoreMenuLabels();
+        moreDropdown.classList.remove('hidden');
+        moreBtn.setAttribute('aria-expanded', 'true');
+      }
+    });
+
+    moreDropdown.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const trig = e.target.closest('[data-more-trigger]');
+      if (trig) {
+        const targetId = trig.dataset.moreTrigger;
+        closeMenus();
+        const targetEl = document.getElementById(targetId);
+        if (targetEl) targetEl.click();
+        return;
+      }
+      if (e.target.closest('#more-toggle-hf')) {
+        const hf = document.getElementById('toggle-hf');
+        if (hf) { hf.checked = !hf.checked; hf.dispatchEvent(new Event('change')); }
+        syncMoreMenuLabels();
+        closeMenus();
+        return;
+      }
+      if (e.target.closest('#more-toggle-guides')) {
+        const g = document.getElementById('toggle-guides');
+        if (g) { g.checked = !g.checked; g.dispatchEvent(new Event('change')); }
+        syncMoreMenuLabels();
+        closeMenus();
+      }
+    });
+  }
+
+  document.addEventListener('click', closeMenus);
 
   function downloadBlob(content, filename, mime) {
     const blob = new Blob([content], { type: mime });
@@ -3024,12 +3090,13 @@
     const { wIn, hIn } = getPaperDimensionsIn(doc.paper);
     const m = doc.paper.margins;
     const prevZoom = zoom;
+    const prevAutoFit = autoFitActive;
     const prevTransition = paperZoomWrapper.style.transition;
 
     showToast('Generating vector PDF...');
     try {
       paperZoomWrapper.style.transition = 'none';
-      setZoom(1);
+      setZoom(1, false);
       void paperZoomWrapper.offsetWidth;
 
       const wPt = wIn * 72;
@@ -3075,7 +3142,7 @@
       showToast('Using browser print dialog for PDF export...');
       window.print();
     } finally {
-      setZoom(prevZoom);
+      setZoom(prevZoom, prevAutoFit);
       paperZoomWrapper.style.transition = prevTransition;
     }
   });
@@ -3321,19 +3388,44 @@
   });
 
   // Zoom, Theme, Guides, Header/Footer, Focus Mode
-  function setZoom(val) {
-    zoom = Math.min(1.6, Math.max(0.45, val));
-    paperZoomWrapper.style.transform = `scale(${zoom})`;
-    document.getElementById('zoom-label').textContent = `${Math.round(zoom * 100)}%`;
+  function syncZoomStage() {
+    if (!paperZoomStage || !paperZoomWrapper) return;
+    const w = paperZoomWrapper.offsetWidth;
+    const h = paperZoomWrapper.offsetHeight;
+    if (w > 0 && h > 0) {
+      paperZoomStage.style.width = `${Math.ceil(w * zoom)}px`;
+      paperZoomStage.style.height = `${Math.ceil(h * zoom)}px`;
+    }
   }
 
-  document.getElementById('zoom-in').addEventListener('click', () => setZoom(zoom + 0.1));
-  document.getElementById('zoom-out').addEventListener('click', () => setZoom(zoom - 0.1));
-  document.getElementById('zoom-fit').addEventListener('click', () => {
-    const wsWidth = document.getElementById('workspace').clientWidth - 40;
+  if (typeof ResizeObserver !== 'undefined' && paperZoomWrapper) {
+    new ResizeObserver(() => syncZoomStage()).observe(paperZoomWrapper);
+  }
+
+  function setZoom(val, fromAutoFit = false) {
+    autoFitActive = Boolean(fromAutoFit);
+    zoom = Math.min(1.6, Math.max(0.25, val));
+    paperZoomWrapper.style.transform = `scale(${zoom})`;
+    document.getElementById('zoom-label').textContent = `${Math.round(zoom * 100)}%`;
+    syncZoomStage();
+  }
+
+  function fitPaperToScreen() {
+    const ws = document.getElementById('workspace');
+    const pad = window.innerWidth <= 768 ? 20 : 40;
+    const wsWidth = Math.max(180, (ws ? ws.clientWidth : window.innerWidth) - pad);
     const firstSheet = pagesContainer.querySelector('.paper-sheet');
     const paperPx = firstSheet ? firstSheet.offsetWidth : 816;
-    setZoom(Math.min(1, wsWidth / paperPx));
+    setZoom(Math.min(1, wsWidth / paperPx), true);
+  }
+
+  document.getElementById('zoom-in').addEventListener('click', () => setZoom(zoom + 0.1, false));
+  document.getElementById('zoom-out').addEventListener('click', () => setZoom(zoom - 0.1, false));
+  document.getElementById('zoom-fit').addEventListener('click', fitPaperToScreen);
+
+  window.addEventListener('resize', () => {
+    if (autoFitActive) fitPaperToScreen();
+    else syncZoomStage();
   });
 
   document.getElementById('toggle-guides').addEventListener('change', (e) => {
@@ -3365,8 +3457,11 @@
   docTitleInput.addEventListener('input', scheduleSave);
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && document.body.classList.contains('focus-mode')) {
-      document.body.classList.remove('focus-mode');
+    if (e.key === 'Escape') {
+      closeMenus();
+      if (document.body.classList.contains('focus-mode')) {
+        document.body.classList.remove('focus-mode');
+      }
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
@@ -3599,6 +3694,8 @@
     return sheet.getBoundingClientRect().width / sheet.offsetWidth || 1;
   }
 
+  let lastObjTap = { id: null, time: 0 };
+
   function onObjPointerDown(e, id) {
     const o = findObj(id);
     const el = objEl(id);
@@ -3637,10 +3734,22 @@
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      if (moved) scheduleSave();
+      window.removeEventListener('pointercancel', onUp);
+      if (moved) {
+        scheduleSave();
+      } else if (!dir && e.pointerType === 'touch') {
+        const now = Date.now();
+        if (lastObjTap.id === id && now - lastObjTap.time < 380) {
+          lastObjTap = { id: null, time: 0 };
+          startEditingObj(id);
+        } else {
+          lastObjTap = { id, time: now };
+        }
+      }
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   }
 
   function insertObject(type) {
@@ -3741,9 +3850,17 @@
   document.getElementById('btn-insert-shape').addEventListener('click', (e) => {
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();
-    shapeMenu.style.top = `${r.bottom + 6}px`;
-    shapeMenu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 300))}px`;
-    shapeMenu.classList.toggle('hidden');
+    const wasHidden = shapeMenu.classList.contains('hidden');
+    closeMenus();
+    if (wasHidden) {
+      shapeMenu.classList.remove('hidden');
+      const mw = shapeMenu.offsetWidth || 292;
+      const mh = shapeMenu.offsetHeight || 260;
+      const top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - mh - 8));
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - mw - 8));
+      shapeMenu.style.top = `${top}px`;
+      shapeMenu.style.left = `${left}px`;
+    }
   });
   document.addEventListener('click', (e) => { if (!shapeMenu.contains(e.target)) shapeMenu.classList.add('hidden'); });
 
@@ -4020,6 +4137,14 @@
   initSavedFonts();
   loadAllDocs();
   loadDocIntoEditor(getActiveDoc());
+  if (window.innerWidth <= 900) {
+    paperZoomWrapper.style.transition = 'none';
+    fitPaperToScreen();
+    void paperZoomWrapper.offsetWidth;
+    paperZoomWrapper.style.transition = '';
+  } else {
+    syncZoomStage();
+  }
 
   const initIcons = () => {
     if (window.lucide && typeof window.lucide.createIcons === 'function') {

@@ -35,33 +35,33 @@
       </div>
 
       <div class="topbar-actions">
-        <button id="btn-new-doc" class="btn-ghost" type="button" title="New document">
+        <button id="btn-new-doc" class="btn-ghost mobile-secondary" type="button" title="New document">
           <i data-lucide="file-plus"></i>
           <span class="hide-sm">New</span>
         </button>
-        <label class="btn-ghost file-open-label" title="Open .txt, .md, or .html file">
+        <label class="btn-ghost file-open-label mobile-secondary" title="Open .txt, .md, or .html file">
           <i data-lucide="folder-open"></i>
           <span class="hide-sm">Open</span>
           <input id="file-open-input" type="file" accept=".txt,.md,.html,.htm" hidden />
         </label>
-        <button id="btn-find-toggle" class="btn-ghost" type="button" title="Find & Replace (Ctrl+F)">
+        <button id="btn-find-toggle" class="btn-ghost mobile-secondary" type="button" title="Find & Replace (Ctrl+F)">
           <i data-lucide="search"></i>
           <span class="hide-sm">Find</span>
         </button>
-        <button id="btn-page-setup" class="btn-ghost" type="button" title="Bond Paper Size & Margins">
+        <button id="btn-page-setup" class="btn-ghost mobile-secondary" type="button" title="Bond Paper Size & Margins">
           <i data-lucide="scaling"></i>
           <span class="hide-sm">Paper Size</span>
         </button>
-        <button id="btn-focus-mode" class="icon-btn" type="button" title="Focus Mode">
+        <button id="btn-focus-mode" class="icon-btn mobile-secondary" type="button" title="Focus Mode">
           <i data-lucide="maximize-2"></i>
         </button>
-        <button id="btn-theme-toggle" class="icon-btn" type="button" title="Toggle Dark/Light Workspace">
+        <button id="btn-theme-toggle" class="icon-btn mobile-secondary" type="button" title="Toggle Dark/Light Workspace">
           <i data-lucide="moon"></i>
         </button>
-        <button id="btn-shortcuts" class="icon-btn" type="button" title="Keyboard Shortcuts">
+        <button id="btn-shortcuts" class="icon-btn mobile-secondary" type="button" title="Keyboard Shortcuts">
           <i data-lucide="help-circle"></i>
         </button>
-        <button id="btn-docs-list" class="btn-ghost" type="button" title="Saved documents">
+        <button id="btn-docs-list" class="btn-ghost mobile-secondary" type="button" title="Saved documents">
           <i data-lucide="library"></i>
           <span class="hide-sm">Documents</span>
         </button>
@@ -72,7 +72,7 @@
         <div class="dropdown-wrap">
           <button id="btn-export-menu" class="btn-primary" type="button">
             <i data-lucide="download"></i>
-            <span>Export / PDF</span>
+            <span class="export-label">Export / PDF</span>
             <i data-lucide="chevron-down" class="chev"></i>
           </button>
           <div id="export-dropdown" class="dropdown-menu hidden" role="menu">
@@ -118,6 +118,54 @@
                 <strong>Export as Plain Text (.txt)</strong>
                 <small>Unformatted text</small>
               </div>
+            </button>
+          </div>
+        </div>
+        <div class="dropdown-wrap mobile-more-wrap">
+          <button id="btn-more-menu" class="icon-btn mobile-more-btn" type="button" title="More actions" aria-label="More actions" aria-expanded="false">
+            <i data-lucide="more-vertical"></i>
+          </button>
+          <div id="more-dropdown" class="dropdown-menu hidden" role="menu">
+            <button class="dropdown-item" type="button" data-more-trigger="btn-new-doc">
+              <i data-lucide="file-plus"></i>
+              <div><strong>New Document</strong><small>Start a blank sheet</small></div>
+            </button>
+            <button class="dropdown-item" type="button" data-more-trigger="file-open-input">
+              <i data-lucide="folder-open"></i>
+              <div><strong>Open File</strong><small>Import .txt, .md, or .html</small></div>
+            </button>
+            <button class="dropdown-item" type="button" data-more-trigger="btn-find-toggle">
+              <i data-lucide="search"></i>
+              <div><strong>Find &amp; Replace</strong><small>Search within document</small></div>
+            </button>
+            <button class="dropdown-item" type="button" data-more-trigger="btn-page-setup">
+              <i data-lucide="scaling"></i>
+              <div><strong>Paper Size &amp; Margins</strong><small>Short, Long, A4, Custom</small></div>
+            </button>
+            <button class="dropdown-item" type="button" data-more-trigger="btn-docs-list">
+              <i data-lucide="library"></i>
+              <div><strong>Saved Documents</strong><small>Switch or manage files</small></div>
+            </button>
+            <div class="dropdown-divider"></div>
+            <button id="more-toggle-hf" class="dropdown-item" type="button">
+              <i data-lucide="panel-top"></i>
+              <div><strong>Header &amp; Footer</strong><small id="more-hf-state">Hidden</small></div>
+            </button>
+            <button id="more-toggle-guides" class="dropdown-item" type="button">
+              <i data-lucide="ruler"></i>
+              <div><strong>Margin Guides</strong><small id="more-guides-state">Visible</small></div>
+            </button>
+            <button class="dropdown-item" type="button" data-more-trigger="btn-focus-mode">
+              <i data-lucide="maximize-2"></i>
+              <div><strong>Focus Mode</strong><small>Hide bars for writing</small></div>
+            </button>
+            <button class="dropdown-item" type="button" data-more-trigger="btn-theme-toggle">
+              <i data-lucide="moon"></i>
+              <div><strong id="more-theme-label">Dark Mode</strong><small>Switch workspace theme</small></div>
+            </button>
+            <button class="dropdown-item" type="button" data-more-trigger="btn-shortcuts">
+              <i data-lucide="help-circle"></i>
+              <div><strong>Keyboard Shortcuts</strong><small>Editing &amp; navigation keys</small></div>
             </button>
           </div>
         </div>
@@ -330,20 +378,22 @@
 
     <!-- Workspace / Desk Area -->
     <main id="workspace" class="workspace">
-      <div id="paper-zoom-wrapper" class="paper-zoom-wrapper">
-        <!-- Interactive Ruler -->
-        <div id="ruler-wrap" class="ruler-wrap no-print">
-          <div id="ruler" class="ruler" title="Shows paper width, margins, and active paragraph indent">
-            <div id="ruler-margin-left" class="ruler-margin"></div>
-            <div id="ruler-margin-right" class="ruler-margin"></div>
-            <div id="ruler-firstline-marker" class="ruler-marker firstline-marker" title="First-line indent"></div>
-            <div id="ruler-left-marker" class="ruler-marker left-marker" title="Left indent"></div>
-            <div id="ruler-ticks" class="ruler-ticks"></div>
+      <div id="paper-zoom-stage" class="paper-zoom-stage">
+        <div id="paper-zoom-wrapper" class="paper-zoom-wrapper">
+          <!-- Interactive Ruler -->
+          <div id="ruler-wrap" class="ruler-wrap no-print">
+            <div id="ruler" class="ruler" title="Shows paper width, margins, and active paragraph indent">
+              <div id="ruler-margin-left" class="ruler-margin"></div>
+              <div id="ruler-margin-right" class="ruler-margin"></div>
+              <div id="ruler-firstline-marker" class="ruler-marker firstline-marker" title="First-line indent"></div>
+              <div id="ruler-left-marker" class="ruler-marker left-marker" title="Left indent"></div>
+              <div id="ruler-ticks" class="ruler-ticks"></div>
+            </div>
           </div>
-        </div>
 
-        <!-- Multi-Page Bond Paper Stack -->
-        <div id="pages-container" class="pages-container"></div>
+          <!-- Multi-Page Bond Paper Stack -->
+          <div id="pages-container" class="pages-container"></div>
+        </div>
       </div>
     </main>
 
@@ -351,10 +401,10 @@
     <footer class="statusbar no-print">
       <div class="status-left">
         <span id="stat-words">0 words</span>
-        <span class="dot-sep">·</span>
-        <span id="stat-chars">0 chars</span>
-        <span class="dot-sep">·</span>
-        <span id="stat-read">0 min read</span>
+        <span class="dot-sep hide-sm">·</span>
+        <span id="stat-chars" class="hide-sm">0 chars</span>
+        <span class="dot-sep hide-sm">·</span>
+        <span id="stat-read" class="hide-sm">0 min read</span>
         <span class="dot-sep hide-sm">·</span>
         <span id="stat-indent" class="hide-sm">Indent: 0 in (First: 0 in)</span>
         <span class="dot-sep">·</span>
@@ -363,7 +413,7 @@
         <button id="btn-reset-fit" class="btn-xs hidden" type="button" title="Restore original spacing">Reset Fit</button>
       </div>
       <div class="status-right">
-        <label class="toggle-chip" title="Show/Hide Header & Footer">
+        <label class="toggle-chip hide-sm" title="Show/Hide Header & Footer">
           <input id="toggle-hf" type="checkbox" />
           <span>Header/Footer</span>
         </label>
