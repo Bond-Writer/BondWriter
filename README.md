@@ -158,7 +158,7 @@ Everything is stored **locally in your browser** (`localStorage` for documents, 
 
 - **Brand colors:** edit the CSS variables at the top of `styles.css` (`--accent`, `--bg-surface` and so on, plus the `body[data-theme="dark"]` block).
 - **Logo:** replace `favicon.svg`, `icons/logo.svg` and the PNGs in `icons/`.
-- **Fonts:** add a `.woff2` file to `fonts/`, add an `@font-face` rule to `fonts/fonts.css`, and add an `<option>` to the `#tb-font` select in `index.html`.
+- **Fonts:** add a `.woff2` file to `fonts/`, add an `@font-face` rule to `fonts/fonts.css`, and add an `<option>` to the `#tb-font` select in `index.html`. Then run `python3 scripts/build-pdf-fonts.py` (needs `pip install fonttools brotli`) to create the TrueType copy in `fonts/pdf/` that Download PDF embeds, and add the family to `PDF_BUNDLED_FAMILIES` in `app.js`.
 - **Table designs:** see `TABLE_PRESETS` in `app.js`.
 
 ## Browser support
